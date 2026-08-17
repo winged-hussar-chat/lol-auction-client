@@ -1,0 +1,39 @@
+:root {
+  color: #e9f1ff;
+  background: #07101d;
+  font-family: Inter, "Microsoft YaHei", system-ui, sans-serif;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; }
+
+.shell {
+  width: min(880px, calc(100% - 40px));
+  margin: 0 auto;
+  padding: 18vh 0 80px;
+}
+
+.eyebrow {
+  color: #c79a3b;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.2em;
+}
+
+h1 { margin: 12px 0; font-size: clamp(40px, 8vw, 78px); line-height: 1; }
+.intro { max-width: 680px; color: #a8b5c8; font-size: 18px; line-height: 1.8; }
+
+.status-card {
+  display: flex;
+  gap: 14px;
+  align-items: flex-start;
+  margin-top: 42px;
+  padding: 22px;
+  border: 1px solid #24344d;
+  border-radius: 14px;
+  background: #0c1829;
+}
+
+.status-card p { margin: 7px 0 0; color: #8fa0b7; }
+.status-dot { width: 10px; height: 10px; margin-top: 5px; border-radius: 50%; background: #43d392; box-shadow: 0 0 16px #43d392; }
