@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "build": "tsc -b && vite build",
+    "predev": "pnpm --filter @lol-auction/game-core build",
     "dev": "vite",
     "test": "vitest run --passWithNoTests",
     "typecheck": "tsc -b --pretty false"

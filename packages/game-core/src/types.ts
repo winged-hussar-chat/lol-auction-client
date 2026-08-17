@@ -26,7 +26,6 @@ export type BudgetPool = "MID_JUG_POOL" | "ADC_SUP_POOL";
 
 export interface Player {
   id: string;
-  name: string;
   primaryPosition: Position;
   secondaryPositions: readonly Position[];
   status: PlayerStatus;
@@ -67,6 +66,11 @@ export interface AuctionState {
   round?: AuctionRound | undefined;
 }
 
+export interface FreePickState {
+  captainOrder: string[];
+  captainIndex: number;
+}
+
 export interface GameState {
   roomId: string;
   version: number;
@@ -76,8 +80,10 @@ export interface GameState {
   captains: Record<string, Captain>;
   captainIds: string[];
   auction?: AuctionState | undefined;
+  freePick?: FreePickState | undefined;
   roundStartSnapshot?: string | undefined;
   undoSnapshot?: string | undefined;
+  canUndo?: boolean | undefined;
 }
 
 export type RandomIndex = (upperExclusive: number) => number;
@@ -96,3 +102,24 @@ export interface NoSaleResult {
 }
 
 export type RoundResult = SaleResult | NoSaleResult;
+
+export interface PlayerDraft {
+  sourceRow: number;
+  id: string;
+  primaryPosition: string;
+  secondaryPositions: readonly string[];
+}
+
+export interface ImportIssue {
+  severity: "ERROR" | "WARNING";
+  code: string;
+  message: string;
+  sourceRow?: number;
+}
+
+export interface PlayerValidationResult {
+  players: Player[];
+  issues: ImportIssue[];
+  canStart: boolean;
+  supplyByPosition: Record<Position, number>;
+}

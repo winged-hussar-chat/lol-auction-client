@@ -14,6 +14,7 @@ import {
 
 const auctionPhaseSet = new Set<string>(AUCTION_PHASES);
 const positionSet = new Set<string>(POSITIONS);
+const orderedAuctionPhases = [...AUCTION_PHASES];
 
 export class RuleError extends Error {
   constructor(
@@ -53,6 +54,87 @@ export function createInitialState(input: {
     captains,
     captainIds: input.captains.map(({ id }) => id),
   };
+}
+
+export function addCaptain(
+  state: GameState,
+  captain: Pick<Captain, "id" | "name">,
+): GameState {
+  if (state.phase !== "LOBBY" && state.phase !== "PLAYER_IMPORT") {
+    throw new RuleError("GAME_ALREADY_STARTED", "比赛开始后不能加入新队长");
+  }
+  if (state.captainIds.length >= 8) {
+    throw new RuleError("ROOM_FULL", "房间最多允许 8 名队长");
+  }
+  if (state.captains[captain.id]) {
+    throw new RuleError("CAPTAIN_EXISTS", "队长已经存在");
+  }
+  const name = captain.name.trim();
+  if (!name) throw new RuleError("EMPTY_CAPTAIN_NAME", "队长名称不能为空");
+
+  const next = cloneForMutation(state);
+  next.captains[captain.id] = {
+    id: captain.id,
+    name,
+    roster: {},
+    budgets: { MID_JUG_POOL: 10, ADC_SUP_POOL: 10 },
+    connected: true,
+  };
+  next.captainIds.push(captain.id);
+  bumpVersion(next);
+  return next;
+}
+
+export function replacePlayers(state: GameState, players: readonly Player[]): GameState {
+  if (state.phase !== "LOBBY" && state.phase !== "PLAYER_IMPORT") {
+    throw new RuleError("GAME_ALREADY_STARTED", "比赛开始后不能重新导入选手");
+  }
+  const next = cloneForMutation(state);
+  next.players = Object.fromEntries(
+    players.map((player) => [player.id, structuredClone(player)]),
+  );
+  next.phase = "PLAYER_IMPORT";
+  bumpVersion(next);
+  return next;
+}
+
+export function setCaptainConnected(
+  state: GameState,
+  captainId: string,
+  connected: boolean,
+): GameState {
+  const captain = state.captains[captainId];
+  if (!captain) throw new RuleError("CAPTAIN_NOT_FOUND", "队长不存在");
+  if (captain.connected === connected) return state;
+  const next = cloneForMutation(state);
+  next.captains[captainId]!.connected = connected;
+  bumpVersion(next);
+  return next;
+}
+
+export function startGame(
+  state: GameState,
+  randomIndex: RandomIndex,
+  options: { allowInsufficientPlayers?: boolean } = {},
+): GameState {
+  if (state.phase !== "LOBBY" && state.phase !== "PLAYER_IMPORT") {
+    throw new RuleError("GAME_ALREADY_STARTED", "游戏已经开始");
+  }
+  if (state.captainIds.length < 6 || state.captainIds.length > 8) {
+    throw new RuleError("INVALID_CAPTAIN_COUNT", "正式比赛需要 6–8 名队长");
+  }
+  const availablePlayers = Object.values(state.players).filter(
+    ({ status }) => status === "AVAILABLE",
+  ).length;
+  if (
+    !options.allowInsufficientPlayers &&
+    availablePlayers < state.captainIds.length * 4
+  ) {
+    throw new RuleError("INSUFFICIENT_PLAYERS", "选手总数不足，不能正式开始");
+  }
+  const prepared = cloneForMutation(state);
+  prepared.phase = "PLAYER_IMPORT";
+  return advanceGame(prepared, randomIndex);
 }
 
 export function teamSize(captain: Captain): number {
@@ -218,6 +300,96 @@ export function submitAuctionAction(
   return { state: next, result };
 }
 
+export function advanceGame(state: GameState, randomIndex: RandomIndex): GameState {
+  if (state.phase === "PAUSED") {
+    throw new RuleError("GAME_PAUSED", "暂停期间不能推进游戏");
+  }
+  if (allTeamsComplete(state)) return finishGame(state);
+  if (state.auction?.round) {
+    throw new RuleError("ROUND_ACTIVE", "当前竞拍尚未结束");
+  }
+
+  let nextPhaseIndex = 0;
+  if (state.auction) {
+    const currentIndex = orderedAuctionPhases.indexOf(state.auction.phase);
+    const auction = state.auction;
+    const hasCandidate = auction.candidateIds
+      .slice(auction.cursor)
+      .some((playerId) => state.players[playerId]?.status === "AVAILABLE");
+    const hasCaptain = state.captainIds.some(
+      (captainId) => !state.captains[captainId]?.roster[auction.position],
+    );
+    if (hasCandidate && hasCaptain) return beginNextRound(state, randomIndex);
+    nextPhaseIndex = currentIndex + 1;
+  }
+
+  for (let index = nextPhaseIndex; index < orderedAuctionPhases.length; index += 1) {
+    const phase = orderedAuctionPhases[index];
+    if (!phase) continue;
+    const position = positionForPhase(phase);
+    const needsPosition = state.captainIds.some(
+      (captainId) => !state.captains[captainId]?.roster[position],
+    );
+    if (!needsPosition || eligiblePlayerIds(state, phase).length === 0) continue;
+    return beginNextRound(startAuctionPhase(state, phase, randomIndex), randomIndex);
+  }
+
+  return enterFreePick(state, randomIndex);
+}
+
+export function submitFreePick(input: {
+  state: GameState;
+  captainId: string;
+  playerId: string;
+  position: Position;
+}): GameState {
+  const { state, captainId, playerId, position } = input;
+  if (state.phase === "PAUSED") {
+    throw new RuleError("GAME_PAUSED", "暂停期间不能自由补员");
+  }
+  if (state.phase !== "FREE_PICK" || !state.freePick) {
+    throw new RuleError("NOT_FREE_PICK", "当前不在自由补员阶段");
+  }
+  const expectedCaptainId = state.freePick.captainOrder[state.freePick.captainIndex];
+  if (captainId !== expectedCaptainId) {
+    throw new RuleError("NOT_YOUR_TURN", "当前不是该队长的自由补员顺位");
+  }
+  const captain = state.captains[captainId];
+  const player = state.players[playerId];
+  if (!captain) throw new RuleError("CAPTAIN_NOT_FOUND", "队长不存在");
+  if (!player || player.status !== "AVAILABLE") {
+    throw new RuleError("PLAYER_NOT_AVAILABLE", "选手当前不可选择");
+  }
+  if (captain.roster[position]) {
+    throw new RuleError("POSITION_FILLED", "队长的该正式位置已经有人");
+  }
+
+  const next = cloneForMutation(state);
+  const nextCaptain = next.captains[captainId];
+  const nextPlayer = next.players[playerId];
+  if (!nextCaptain || !nextPlayer || !next.freePick) {
+    throw new RuleError("CORRUPT_STATE", "自由补员状态损坏");
+  }
+  nextCaptain.roster[position] = playerId;
+  nextPlayer.status = "SOLD";
+  nextPlayer.soldToCaptainId = captainId;
+  nextPlayer.soldPosition = position;
+
+  if (Object.keys(nextCaptain.roster).length === 4) {
+    next.freePick.captainIndex += 1;
+    while (
+      next.freePick.captainIndex < next.freePick.captainOrder.length &&
+      Object.keys(
+        next.captains[next.freePick.captainOrder[next.freePick.captainIndex]!]!.roster,
+      ).length === 4
+    ) {
+      next.freePick.captainIndex += 1;
+    }
+  }
+  bumpVersion(next);
+  return allTeamsComplete(next) ? finishGame(next) : next;
+}
+
 export function pauseGame(state: GameState): GameState {
   if (state.phase === "PAUSED") {
     throw new RuleError("ALREADY_PAUSED", "游戏已经暂停");
@@ -315,6 +487,51 @@ function assertActiveAuction(state: GameState): void {
   if (!state.auction || state.phase !== state.auction.phase) {
     throw new RuleError("NO_ACTIVE_AUCTION", "当前不在有效拍卖阶段");
   }
+}
+
+function enterFreePick(state: GameState, randomIndex: RandomIndex): GameState {
+  if (allTeamsComplete(state)) return finishGame(state);
+  const next = cloneForMutation(state);
+  const groups = new Map<number, string[]>();
+  for (const captainId of next.captainIds) {
+    const captain = next.captains[captainId];
+    if (!captain || Object.keys(captain.roster).length === 4) continue;
+    const size = teamSize(captain);
+    groups.set(size, [...(groups.get(size) ?? []), captainId]);
+  }
+  next.phase = "FREE_PICK";
+  next.auction = undefined;
+  next.freePick = {
+    captainOrder: [...groups.entries()]
+      .sort(([left], [right]) => left - right)
+      .flatMap(([, captainIds]) => shuffle(captainIds, randomIndex)),
+    captainIndex: 0,
+  };
+  next.roundStartSnapshot = undefined;
+  bumpVersion(next);
+  return next;
+}
+
+function finishGame(state: GameState): GameState {
+  const next = cloneForMutation(state);
+  for (const player of Object.values(next.players)) {
+    if (player.status === "AVAILABLE") player.status = "SUBSTITUTE";
+  }
+  next.phase = "FINISHED";
+  next.auction = undefined;
+  next.freePick = undefined;
+  next.roundStartSnapshot = undefined;
+  bumpVersion(next);
+  return next;
+}
+
+function allTeamsComplete(state: GameState): boolean {
+  return (
+    state.captainIds.length > 0 &&
+    state.captainIds.every(
+      (captainId) => Object.keys(state.captains[captainId]?.roster ?? {}).length === 4,
+    )
+  );
 }
 
 function requireAuction(state: GameState) {

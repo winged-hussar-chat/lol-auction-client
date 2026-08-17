@@ -16,14 +16,12 @@ import {
 const players: Player[] = [
   {
     id: "p1",
-    name: "中单一号",
     primaryPosition: "MID",
     secondaryPositions: ["SUP"],
     status: "AVAILABLE",
   },
   {
     id: "p2",
-    name: "中单二号",
     primaryPosition: "MID",
     secondaryPositions: ["JUG"],
     status: "AVAILABLE",

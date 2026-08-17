@@ -1,29 +1,518 @@
-import { StrictMode } from "react";
+import type { GameState, Position } from "@lol-auction/game-core";
+import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { io } from "socket.io-client";
 import "./styles.css";
 
+const serverUrl = import.meta.env.VITE_SERVER_URL ?? "http://localhost:3001";
+const socket = io(serverUrl);
+const positions: Position[] = ["MID", "JUG", "ADC", "SUP"];
+
+type Session = {
+  code: string;
+  token: string;
+  role: "ADMIN" | "CAPTAIN";
+  captainId?: string;
+};
+
+type Ack<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
+type Validation = {
+  canStart: boolean;
+  issues: Array<{
+    severity: "ERROR" | "WARNING";
+    code: string;
+    message: string;
+    sourceRow?: number;
+  }>;
+};
+
 function App() {
+  const [session, setSession] = useState<Session | undefined>(() => readSession());
+  const [state, setState] = useState<GameState>();
+  const [connected, setConnected] = useState(socket.connected);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  useEffect(() => {
+    const onConnect = () => {
+      setConnected(true);
+      const saved = readSession();
+      if (!saved) return;
+      emitAck<{ session: Pick<Session, "role" | "captainId">; state: GameState }>(
+        "session:resume",
+        { code: saved.code, token: saved.token },
+      )
+        .then((result) => {
+          const resumed = { ...saved, ...result.session };
+          saveSession(resumed);
+          setSession(resumed);
+          setState(result.state);
+        })
+        .catch((caught) => setError(messageOf(caught)));
+    };
+    const onDisconnect = () => setConnected(false);
+    const onState = (next: GameState) => setState(next);
+    socket.on("connect", onConnect);
+    socket.on("disconnect", onDisconnect);
+    socket.on("room:state", onState);
+    if (socket.connected) onConnect();
+    return () => {
+      socket.off("connect", onConnect);
+      socket.off("disconnect", onDisconnect);
+      socket.off("room:state", onState);
+    };
+  }, []);
+
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    try {
+      await action();
+    } catch (caught) {
+      setError(messageOf(caught));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!session) {
+    return (
+      <Entry
+        connected={connected}
+        busy={busy}
+        error={error}
+        run={run}
+        onReady={(next, game) => {
+          saveSession(next);
+          setSession(next);
+          setState(game);
+        }}
+      />
+    );
+  }
+
   return (
-    <main className="shell">
+    <Room
+      session={session}
+      state={state}
+      connected={connected}
+      busy={busy}
+      error={error}
+      run={run}
+      onLeave={() => {
+        sessionStorage.removeItem("lol-auction-session");
+        setSession(undefined);
+        setState(undefined);
+      }}
+    />
+  );
+}
+
+function Entry(props: {
+  connected: boolean;
+  busy: boolean;
+  error: string;
+  run: (action: () => Promise<void>) => void;
+  onReady: (session: Session, state: GameState) => void;
+}) {
+  const [code, setCode] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <main className="entry-shell">
+      <div className="brand-mark">LA</div>
       <p className="eyebrow">LOL AUCTION · V1</p>
       <h1>比赛选人客户端</h1>
-      <p className="intro">
-        服务端权威的多人顺序竞价系统。房间大厅、管理员控制台和队长竞拍界面将在
-        下一阶段接入。
-      </p>
-      <section className="status-card">
-        <span className="status-dot" />
+      <p className="intro">多人在线、顺序竞价、位置约束、双资金池与动态顺位。</p>
+      <div className="connection">
+        <span className={props.connected ? "dot online" : "dot"} />
+        {props.connected ? "服务器已连接" : "正在连接服务器"}
+      </div>
+      {props.error && <p className="error-banner">{props.error}</p>}
+      <section className="entry-grid">
+        <article className="panel">
+          <span className="panel-number">01</span>
+          <h2>管理员</h2>
+          <p>创建新房间并获得管理员控制权。</p>
+          <button
+            disabled={!props.connected || props.busy}
+            onClick={() =>
+              props.run(async () => {
+                const result = await emitAck<{
+                  code: string;
+                  token: string;
+                  state: GameState;
+                }>("room:create", {});
+                props.onReady(
+                  { code: result.code, token: result.token, role: "ADMIN" },
+                  result.state,
+                );
+              })
+            }
+          >
+            创建房间
+          </button>
+        </article>
+        <article className="panel">
+          <span className="panel-number">02</span>
+          <h2>队长</h2>
+          <label>
+            房间码
+            <input
+              value={code}
+              maxLength={6}
+              onChange={(event) => setCode(event.target.value.toUpperCase())}
+              placeholder="ABC123"
+            />
+          </label>
+          <label>
+            队长名称
+            <input
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="请输入名称"
+            />
+          </label>
+          <button
+            disabled={!props.connected || props.busy || code.length !== 6 || !name.trim()}
+            onClick={() =>
+              props.run(async () => {
+                const result = await emitAck<{
+                  code: string;
+                  token: string;
+                  captainId: string;
+                  state: GameState;
+                }>("room:join", { code, name });
+                props.onReady(
+                  {
+                    code: result.code,
+                    token: result.token,
+                    role: "CAPTAIN",
+                    captainId: result.captainId,
+                  },
+                  result.state,
+                );
+              })
+            }
+          >
+            加入房间
+          </button>
+        </article>
+      </section>
+    </main>
+  );
+}
+
+function Room(props: {
+  session: Session;
+  state?: GameState | undefined;
+  connected: boolean;
+  busy: boolean;
+  error: string;
+  run: (action: () => Promise<void>) => void;
+  onLeave: () => void;
+}) {
+  const { session, state } = props;
+  const [bid, setBid] = useState("0");
+  const [freePosition, setFreePosition] = useState<Position>("MID");
+  const [report, setReport] = useState<Validation>();
+  const myCaptain = session.captainId ? state?.captains[session.captainId] : undefined;
+  const round = state?.auction?.round;
+  const currentCaptainId = round?.captainOrder[round.nextCaptainIndex];
+  const myTurn = session.role === "CAPTAIN" && currentCaptainId === session.captainId;
+  const freeCaptainId = state?.freePick?.captainOrder[state.freePick.captainIndex];
+  const myFreeTurn = session.role === "CAPTAIN" && freeCaptainId === session.captainId;
+  const missingPositions = positions.filter((position) => !myCaptain?.roster[position]);
+
+  useEffect(() => {
+    if (missingPositions.length && !missingPositions.includes(freePosition)) {
+      setFreePosition(missingPositions[0]!);
+    }
+  }, [myCaptain, freePosition, missingPositions]);
+
+  if (!state) return <main className="loading">正在恢复房间状态…</main>;
+
+  const command = (event: string, payload: Record<string, unknown> = {}) =>
+    props.run(async () => {
+      await emitAck(event, { code: session.code, token: session.token, ...payload });
+    });
+
+  async function upload(file: File) {
+    await props.run(async () => {
+      const body = new FormData();
+      body.append("file", file);
+      const response = await fetch(`${serverUrl}/api/rooms/${session.code}/players/import`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.token}` },
+        body,
+      });
+      const result = (await response.json()) as
+        | { validation: Validation; state: GameState }
+        | { error: { message: string } };
+      if (!response.ok || "error" in result) {
+        throw new Error("error" in result ? result.error.message : "导入失败");
+      }
+      setReport(result.validation);
+      socket.emit("client:state-seen", result.state.version);
+    });
+  }
+
+  return (
+    <main className="room-shell">
+      <header className="topbar">
         <div>
-          <strong>项目基础架构已就绪</strong>
-          <p>核心规则状态机正在由自动化测试保护。</p>
+          <p className="eyebrow">ROOM</p>
+          <h1>{session.code}</h1>
+        </div>
+        <div className="top-actions">
+          <span className="role-pill">
+            {session.role === "ADMIN" ? "管理员" : myCaptain?.name ?? "队长"}
+          </span>
+          <span className={props.connected ? "connection compact connected" : "connection compact"}>
+            {props.connected ? "在线" : "离线"}
+          </span>
+          <button className="ghost" onClick={props.onLeave}>退出本机登录</button>
+        </div>
+      </header>
+
+      {props.error && <p className="error-banner">{props.error}</p>}
+      <section className="phase-strip">
+        <span>当前阶段</span>
+        <strong>{phaseLabel(state.phase)}</strong>
+        <span>状态版本 {state.version}</span>
+      </section>
+
+      {session.role === "ADMIN" && (
+        <section className="admin-bar panel">
+          <div>
+            <h2>主持人控制台</h2>
+            <p>{state.captainIds.length} 名队长 · {Object.keys(state.players).length} 名选手</p>
+          </div>
+          <div className="admin-actions">
+            {(state.phase === "LOBBY" || state.phase === "PLAYER_IMPORT") && (
+              <label className="file-button">
+                导入 Excel
+                <input
+                  type="file"
+                  accept=".xlsx"
+                  onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    if (file) void upload(file);
+                  }}
+                />
+              </label>
+            )}
+            {(state.phase === "LOBBY" || state.phase === "PLAYER_IMPORT") && (
+              <button disabled={props.busy} onClick={() => command("game:start")}>开始比赛</button>
+            )}
+            {!['LOBBY', 'PLAYER_IMPORT', 'PAUSED', 'FINISHED'].includes(state.phase) && (
+              <button onClick={() => command("admin:pause")}>暂停</button>
+            )}
+            {state.phase === "PAUSED" && (
+              <button onClick={() => command("admin:resume")}>恢复</button>
+            )}
+            {state.canUndo && (
+              <button className="danger" onClick={() => command("admin:undo")}>撤销最近成交</button>
+            )}
+          </div>
+        </section>
+      )}
+
+      {report && (
+        <section className={report.canStart ? "report ok" : "report"}>
+          <strong>{report.canStart ? "选手名单校验通过" : "选手名单存在问题"}</strong>
+          {report.issues.map((issue, index) => (
+            <p key={`${issue.code}-${index}`}>
+              {issue.severity === "ERROR" ? "错误" : "警告"}
+              {issue.sourceRow ? ` · 第 ${issue.sourceRow} 行` : ""}：{issue.message}
+            </p>
+          ))}
+        </section>
+      )}
+
+      {round && (
+        <AuctionPanel
+          state={state}
+          myTurn={myTurn}
+          bid={bid}
+          setBid={setBid}
+          command={command}
+        />
+      )}
+      {state.phase === "FREE_PICK" && (
+        <FreePickPanel
+          state={state}
+          myFreeTurn={myFreeTurn}
+          freePosition={freePosition}
+          setFreePosition={setFreePosition}
+          missingPositions={missingPositions}
+          command={command}
+        />
+      )}
+
+      <section className="teams-section">
+        <div className="section-title">
+          <div><p className="eyebrow">TEAMS</p><h2>队伍状态</h2></div>
+          <span>{state.captainIds.length}/8</span>
+        </div>
+        <div className="teams-grid">
+          {state.captainIds.map((captainId) => {
+            const captain = state.captains[captainId]!;
+            return (
+              <article className={captainId === session.captainId ? "team-card mine" : "team-card"} key={captainId}>
+                <div className="team-heading">
+                  <strong>{captain.name}</strong>
+                  <span className={captain.connected ? "dot online" : "dot"} />
+                </div>
+                <div className="budgets">
+                  <span>中野 ¥{captain.budgets.MID_JUG_POOL}</span>
+                  <span>下辅 ¥{captain.budgets.ADC_SUP_POOL}</span>
+                </div>
+                <div className="roster">
+                  {positions.map((position) => (
+                    <div key={position}>
+                      <span>{position}</span>
+                      <strong>
+                        {captain.roster[position]
+                          ? state.players[captain.roster[position]!]?.id ?? "已选"
+                          : "—"}
+                      </strong>
+                    </div>
+                  ))}
+                </div>
+              </article>
+            );
+          })}
         </div>
       </section>
     </main>
   );
 }
 
+function AuctionPanel(props: {
+  state: GameState;
+  myTurn: boolean;
+  bid: string;
+  setBid: (value: string) => void;
+  command: (event: string, payload?: Record<string, unknown>) => void;
+}) {
+  const auction = props.state.auction!;
+  const round = auction.round!;
+  const player = props.state.players[round.playerId]!;
+  const currentCaptain = props.state.captains[round.captainOrder[round.nextCaptainIndex]!]!;
+  return (
+    <section className="auction-layout">
+      <article className="player-focus panel">
+        <p className="eyebrow">CURRENT PLAYER</p>
+        <span className="position-tag">{auction.position}</span>
+        <h2>{player.id}</h2>
+        <p>主位置 {player.primaryPosition} · 次位置 {player.secondaryPositions.join(" / ")}</p>
+        <div className="highest">
+          <span>当前最高报价</span>
+          <strong>{round.highestBid ? `¥${round.highestBid.amount}` : "暂无"}</strong>
+        </div>
+      </article>
+      <article className="turn-panel panel">
+        <p className="eyebrow">CURRENT TURN</p>
+        <h2>{currentCaptain.name}</h2>
+        <div className="turn-order">
+          {round.captainOrder.map((id, index) => (
+            <span
+              className={index === round.nextCaptainIndex ? "active" : index < round.nextCaptainIndex ? "done" : ""}
+              key={id}
+            >
+              {index + 1}. {props.state.captains[id]?.name}
+            </span>
+          ))}
+        </div>
+        {props.myTurn ? (
+          <div className="bid-controls">
+            <input type="number" min="0" step="1" value={props.bid} onChange={(event) => props.setBid(event.target.value)} />
+            <button onClick={() => props.command("auction:action", { type: "BID", amount: Number(props.bid) })}>报价</button>
+            <button className="ghost" onClick={() => props.command("auction:action", { type: "PASS" })}>PASS</button>
+          </div>
+        ) : <p className="waiting">等待当前队长操作…</p>}
+      </article>
+    </section>
+  );
+}
+
+function FreePickPanel(props: {
+  state: GameState;
+  myFreeTurn: boolean;
+  freePosition: Position;
+  setFreePosition: (position: Position) => void;
+  missingPositions: Position[];
+  command: (event: string, payload?: Record<string, unknown>) => void;
+}) {
+  const currentId = props.state.freePick!.captainOrder[props.state.freePick!.captainIndex]!;
+  const available = Object.values(props.state.players).filter(({ status }) => status === "AVAILABLE");
+  return (
+    <section className="panel free-pick">
+      <p className="eyebrow">FREE PICK</p>
+      <h2>{props.state.captains[currentId]?.name} 连续补员</h2>
+      {props.myFreeTurn && (
+        <label>
+          填入位置
+          <select value={props.freePosition} onChange={(event) => props.setFreePosition(event.target.value as Position)}>
+            {props.missingPositions.map((position) => <option key={position}>{position}</option>)}
+          </select>
+        </label>
+      )}
+      <div className="available-grid">
+        {available.map((player) => (
+          <button
+            className="player-option"
+            disabled={!props.myFreeTurn}
+            key={player.id}
+            onClick={() => props.command("free-pick:select", { playerId: player.id, position: props.freePosition })}
+          >
+            <strong>{player.id}</strong>
+            <span>{player.primaryPosition} · {player.secondaryPositions.join("/")}</span>
+          </button>
+        ))}
+      </div>
+    </section>
+  );
+}
+
+function emitAck<T>(event: string, payload: unknown): Promise<T> {
+  return new Promise((resolve, reject) => {
+    socket.timeout(8000).emit(event, payload, (timeout: Error | null, response: Ack<T>) => {
+      if (timeout) return reject(new Error("服务器响应超时"));
+      if (!response?.ok) return reject(new Error(response?.error?.message ?? "操作失败"));
+      resolve(response.data);
+    });
+  });
+}
+
+function phaseLabel(phase: string): string {
+  const labels: Record<string, string> = {
+    LOBBY: "等待队长",
+    PLAYER_IMPORT: "选手导入",
+    FREE_PICK: "自由补员",
+    FINISHED: "比赛完成",
+    PAUSED: "比赛暂停",
+  };
+  return labels[phase] ?? phase.replace("MAIN_", "主位置 · ").replace("SECONDARY_", "次位置 · ");
+}
+
+function readSession(): Session | undefined {
+  try {
+    const value = sessionStorage.getItem("lol-auction-session");
+    return value ? (JSON.parse(value) as Session) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function saveSession(session: Session) {
+  sessionStorage.setItem("lol-auction-session", JSON.stringify(session));
+}
+
+function messageOf(error: unknown) {
+  return error instanceof Error ? error.message : "发生未知错误";
+}
+
 createRoot(document.getElementById("root")!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
+  <StrictMode><App /></StrictMode>,
 );
