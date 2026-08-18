@@ -6,6 +6,7 @@ import { Server as SocketServer, type Socket } from "socket.io";
 import { z } from "zod";
 import { ExcelImportError, readPlayerDrafts } from "./import/player-import.js";
 import { PostgresRoomRepository } from "./rooms/postgres-repository.js";
+import { RoomCommandQueue } from "./rooms/room-command-queue.js";
 import { InMemoryRoomRepository, type RoomRepository } from "./rooms/repository.js";
 import { RoomService } from "./rooms/room-service.js";
 import { SessionConnectionTracker } from "./sessions/connection-tracker.js";
@@ -16,6 +17,7 @@ const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
 
 const repository = await createRepository();
 const rooms = new RoomService(repository);
+const roomCommands = new RoomCommandQueue();
 const app = Fastify({ logger: true });
 await app.register(cors, { origin: webOrigin });
 await app.register(multipart, {
@@ -33,12 +35,31 @@ app.get("/health", async () => ({
 app.get<{ Params: { code: string } }>("/api/rooms/:code/state", async (request, reply) => {
   try {
     const token = bearerToken(request.headers.authorization);
-    await rooms.authenticate(request.params.code, token);
-    return await rooms.getPublicState(request.params.code);
+    return await roomCommands.run(request.params.code, async () => {
+      await rooms.authenticate(request.params.code, token);
+      return rooms.getPublicState(request.params.code);
+    });
   } catch (error) {
     return sendHttpError(reply, error);
   }
 });
+
+app.get<{ Params: { code: string }; Querystring: { limit?: string } }>(
+  "/api/rooms/:code/audit",
+  async (request, reply) => {
+    try {
+      const token = bearerToken(request.headers.authorization);
+      const requestedLimit = Number(request.query.limit ?? 200);
+      const limit = Number.isFinite(requestedLimit) ? requestedLimit : 200;
+      return {
+        events: await roomCommands.run(request.params.code, () =>
+          rooms.getAuditLog(request.params.code, token, limit)),
+      };
+    } catch (error) {
+      return sendHttpError(reply, error);
+    }
+  },
+);
 
 app.post<{ Params: { code: string } }>(
   "/api/rooms/:code/players/import",
@@ -48,7 +69,8 @@ app.post<{ Params: { code: string } }>(
       const file = await request.file();
       if (!file) throw new ExcelImportError("请选择一个 Excel 文件");
       const drafts = await readPlayerDrafts(await file.toBuffer());
-      const result = await rooms.importPlayerDrafts(request.params.code, token, drafts);
+      const result = await roomCommands.run(request.params.code, () =>
+        rooms.importPlayerDrafts(request.params.code, token, drafts));
       if (result.validation.canStart) {
         io.to(request.params.code.toUpperCase()).emit("room:state", result.state);
       }
@@ -77,7 +99,7 @@ io.on("connection", (socket) => {
     "room:join",
     z.object({ code: codeSchema, name: z.string().trim().min(1).max(40) }),
     async ({ code, name }) => {
-      const result = await rooms.joinRoom(code, name);
+      const result = await roomCommands.run(code, () => rooms.joinRoom(code, name));
       bindSession(socket, result.code, result.token);
       io.to(result.code).emit("room:state", result.state);
       return result;
@@ -89,7 +111,7 @@ io.on("connection", (socket) => {
     "session:resume",
     z.object({ code: codeSchema, token: tokenSchema }),
     async ({ code, token }) => {
-      const result = await rooms.resumeSession(code, token);
+      const result = await roomCommands.run(code, () => rooms.resumeSession(code, token));
       bindSession(socket, code, token);
       io.to(code).emit("room:state", result.state);
       return result;
@@ -100,7 +122,8 @@ io.on("connection", (socket) => {
     socket,
     "game:start",
     z.object({ code: codeSchema, token: tokenSchema }),
-    async ({ code, token }) => broadcast(code, await rooms.start(code, token)),
+    async ({ code, token }) => roomCommands.run(code, async () =>
+      broadcast(code, await rooms.start(code, token))),
   );
 
   handle(
@@ -119,7 +142,8 @@ io.on("connection", (socket) => {
       const action = payload.type === "PASS"
         ? { type: "PASS" as const }
         : { type: "BID" as const, amount: payload.amount };
-      return broadcast(payload.code, await rooms.submitAuction(payload.code, payload.token, action));
+      return roomCommands.run(payload.code, async () =>
+        broadcast(payload.code, await rooms.submitAuction(payload.code, payload.token, action)));
     },
   );
 
@@ -132,8 +156,8 @@ io.on("connection", (socket) => {
       playerId: z.string().min(1),
       position: positionSchema,
     }),
-    async ({ code, token, playerId, position }) =>
-      broadcast(code, await rooms.freePick(code, token, playerId, position)),
+    async ({ code, token, playerId, position }) => roomCommands.run(code, async () =>
+      broadcast(code, await rooms.freePick(code, token, playerId, position))),
   );
 
   for (const [event, action] of [
@@ -145,7 +169,8 @@ io.on("connection", (socket) => {
       socket,
       event,
       z.object({ code: codeSchema, token: tokenSchema }),
-      async ({ code, token }) => broadcast(code, await action(code, token)),
+      async ({ code, token }) => roomCommands.run(code, async () =>
+        broadcast(code, await action(code, token))),
     );
   }
 
@@ -153,7 +178,8 @@ io.on("connection", (socket) => {
     const session = socket.data.session as { code: string; token: string } | undefined;
     if (!session || releaseSession(session.code, session.token, socket.id) > 0) return;
     try {
-      broadcast(session.code, await rooms.disconnectSession(session.code, session.token));
+      await roomCommands.run(session.code, async () =>
+        broadcast(session.code, await rooms.disconnectSession(session.code, session.token)));
     } catch (error) {
       app.log.warn({ error }, "Failed to persist disconnected session");
     }

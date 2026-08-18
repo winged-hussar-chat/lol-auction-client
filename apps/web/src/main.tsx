@@ -13,6 +13,8 @@ type Session = {
   token: string;
   role: "ADMIN" | "CAPTAIN";
   captainId?: string;
+  displayName?: string;
+  rememberedAt?: string;
 };
 
 type Ack<T> = { ok: true; data: T } | { ok: false; error: { code: string; message: string } };
@@ -25,9 +27,19 @@ type Validation = {
     sourceRow?: number;
   }>;
 };
+type AuditEvent = {
+  id: string;
+  occurredAt: string;
+  type: string;
+  actorRole: "ADMIN" | "CAPTAIN" | "SYSTEM";
+  actorId?: string;
+  stateVersion: number;
+  details: Record<string, string | number | boolean | null>;
+};
 
 function App() {
   const [session, setSession] = useState<Session | undefined>(() => readSession());
+  const [rememberedSessions, setRememberedSessions] = useState<Session[]>(() => readRememberedSessions());
   const [state, setState] = useState<GameState>();
   const [connected, setConnected] = useState(socket.connected);
   const [error, setError] = useState("");
@@ -81,11 +93,17 @@ function App() {
         connected={connected}
         busy={busy}
         error={error}
+        rememberedSessions={rememberedSessions}
         run={run}
         onReady={(next, game) => {
           saveSession(next);
+          setRememberedSessions(readRememberedSessions());
           setSession(next);
           setState(game);
+        }}
+        onForget={(forgotten) => {
+          forgetRememberedSession(forgotten);
+          setRememberedSessions(readRememberedSessions());
         }}
       />
     );
@@ -112,8 +130,10 @@ function Entry(props: {
   connected: boolean;
   busy: boolean;
   error: string;
+  rememberedSessions: Session[];
   run: (action: () => Promise<void>) => void;
   onReady: (session: Session, state: GameState) => void;
+  onForget: (session: Session) => void;
 }) {
   const [code, setCode] = useState("");
   const [name, setName] = useState("");
@@ -128,6 +148,34 @@ function Entry(props: {
         {props.connected ? "服务器已连接" : "正在连接服务器"}
       </div>
       {props.error && <p className="error-banner">{props.error}</p>}
+      {props.rememberedSessions.length > 0 && (
+        <section className="panel recovery-panel">
+          <div>
+            <p className="eyebrow">RECONNECT</p>
+            <h2>恢复上次身份</h2>
+            <p>关闭页面后请从这里返回原比赛，不需要重新加入队长。</p>
+          </div>
+          <div className="recovery-list">
+            {props.rememberedSessions.map((saved) => (
+              <article key={`${saved.code}:${saved.token}`}>
+                <div>
+                  <strong>{saved.displayName ?? (saved.role === "ADMIN" ? "管理员" : "队长")}</strong>
+                  <span>房间 {saved.code} · {saved.role === "ADMIN" ? "管理员" : "队长"}</span>
+                </div>
+                <button
+                  disabled={!props.connected || props.busy}
+                  onClick={() => props.run(() => resumeSavedSession(saved, props.onReady))}
+                >
+                  恢复身份
+                </button>
+                <button className="ghost" disabled={props.busy} onClick={() => props.onForget(saved)}>
+                  移除记录
+                </button>
+              </article>
+            ))}
+          </div>
+        </section>
+      )}
       <section className="entry-grid">
         <article className="panel">
           <span className="panel-number">01</span>
@@ -143,7 +191,7 @@ function Entry(props: {
                   state: GameState;
                 }>("room:create", {});
                 props.onReady(
-                  { code: result.code, token: result.token, role: "ADMIN" },
+                  { code: result.code, token: result.token, role: "ADMIN", displayName: "管理员" },
                   result.state,
                 );
               })
@@ -176,6 +224,16 @@ function Entry(props: {
             disabled={!props.connected || props.busy || code.length !== 6 || !name.trim()}
             onClick={() =>
               props.run(async () => {
+                const saved = props.rememberedSessions.find(
+                  (candidate) =>
+                    candidate.role === "CAPTAIN" &&
+                    candidate.code === code.trim().toUpperCase() &&
+                    candidate.displayName === name.trim(),
+                );
+                if (saved) {
+                  await resumeSavedSession(saved, props.onReady);
+                  return;
+                }
                 const result = await emitAck<{
                   code: string;
                   token: string;
@@ -188,6 +246,7 @@ function Entry(props: {
                     token: result.token,
                     role: "CAPTAIN",
                     captainId: result.captainId,
+                    displayName: name.trim(),
                   },
                   result.state,
                 );
@@ -215,6 +274,8 @@ function Room(props: {
   const [bid, setBid] = useState("0");
   const [freePosition, setFreePosition] = useState<Position>("MID");
   const [report, setReport] = useState<Validation>();
+  const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
+  const [auditOpen, setAuditOpen] = useState(false);
   const myCaptain = session.captainId ? state?.captains[session.captainId] : undefined;
   const round = state?.auction?.round;
   const currentCaptainId = round?.captainOrder[round.nextCaptainIndex];
@@ -256,6 +317,22 @@ function Room(props: {
     });
   }
 
+  async function loadAudit() {
+    await props.run(async () => {
+      const response = await fetch(`${serverUrl}/api/rooms/${session.code}/audit?limit=200`, {
+        headers: { Authorization: `Bearer ${session.token}` },
+      });
+      const result = (await response.json()) as
+        | { events: AuditEvent[] }
+        | { error: { message: string } };
+      if (!response.ok || "error" in result) {
+        throw new Error("error" in result ? result.error.message : "读取操作记录失败");
+      }
+      setAuditEvents(result.events);
+      setAuditOpen(true);
+    });
+  }
+
   return (
     <main className="room-shell">
       <header className="topbar">
@@ -270,7 +347,7 @@ function Room(props: {
           <span className={props.connected ? "connection compact connected" : "connection compact"}>
             {props.connected ? "在线" : "离线"}
           </span>
-          <button className="ghost" onClick={props.onLeave}>退出本机登录</button>
+          <button className="ghost" onClick={props.onLeave}>返回登录页</button>
         </div>
       </header>
 
@@ -313,8 +390,24 @@ function Room(props: {
             {state.canUndo && (
               <button className="danger" onClick={() => command("admin:undo")}>撤销最近成交</button>
             )}
+            <button
+              className="ghost"
+              disabled={props.busy}
+              onClick={() => auditOpen ? setAuditOpen(false) : void loadAudit()}
+            >
+              {auditOpen ? "关闭操作记录" : "查看操作记录"}
+            </button>
           </div>
         </section>
+      )}
+
+      {session.role === "ADMIN" && auditOpen && (
+        <AuditPanel
+          events={auditEvents}
+          state={state}
+          busy={props.busy}
+          onRefresh={() => void loadAudit()}
+        />
       )}
 
       {report && (
@@ -386,6 +479,60 @@ function Room(props: {
       </section>
     </main>
   );
+}
+
+function AuditPanel(props: {
+  events: AuditEvent[];
+  state: GameState;
+  busy: boolean;
+  onRefresh: () => void;
+}) {
+  return (
+    <section className="panel audit-panel">
+      <div className="audit-heading">
+        <div><p className="eyebrow">AUDIT LOG</p><h2>比赛操作记录</h2></div>
+        <button className="ghost" disabled={props.busy} onClick={props.onRefresh}>刷新</button>
+      </div>
+      {props.events.length === 0 ? (
+        <p>暂无操作记录。</p>
+      ) : (
+        <div className="audit-list">
+          {props.events.map((event) => (
+            <article key={event.id}>
+              <time>{new Date(event.occurredAt).toLocaleString("zh-CN", { hour12: false })}</time>
+              <strong>{auditEventLabel(event)}</strong>
+              <span>{auditActorLabel(event, props.state)} · 状态版本 {event.stateVersion}</span>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function auditActorLabel(event: AuditEvent, state: GameState): string {
+  if (event.actorRole === "ADMIN") return "管理员";
+  if (event.actorRole === "SYSTEM") return "系统";
+  return event.actorId ? state.captains[event.actorId]?.name ?? "队长" : "队长";
+}
+
+function auditEventLabel(event: AuditEvent): string {
+  const playerId = typeof event.details.playerId === "string" ? ` · ${event.details.playerId}` : "";
+  const amount = typeof event.details.amount === "number" ? ` ¥${event.details.amount}` : "";
+  const labels: Record<string, string> = {
+    ROOM_CREATED: "创建房间",
+    CAPTAIN_JOINED: "加入房间",
+    PLAYERS_IMPORTED: `导入 ${event.details.playerCount ?? ""} 名选手`,
+    GAME_STARTED: "开始比赛",
+    AUCTION_ACTION: `${event.details.action === "BID" ? `报价${amount}` : "PASS"}${playerId}`,
+    FREE_PICK: `自由补员${playerId} · ${event.details.position ?? ""}`,
+    GAME_PAUSED: "管理员暂停比赛",
+    GAME_RESUMED: "管理员恢复比赛",
+    SALE_UNDONE: "撤销最近成交",
+    CAPTAIN_DISCONNECTED: event.details.automaticPause ? "掉线并自动暂停" : "掉线",
+    CAPTAIN_RECONNECTED: "重新连接",
+  };
+  return labels[event.type] ?? event.type;
 }
 
 function AuctionPanel(props: {
@@ -485,6 +632,17 @@ function emitAck<T>(event: string, payload: unknown): Promise<T> {
   });
 }
 
+async function resumeSavedSession(
+  saved: Session,
+  onReady: (session: Session, state: GameState) => void,
+): Promise<void> {
+  const result = await emitAck<{
+    session: Pick<Session, "role" | "captainId">;
+    state: GameState;
+  }>("session:resume", { code: saved.code, token: saved.token });
+  onReady({ ...saved, ...result.session }, result.state);
+}
+
 function phaseLabel(phase: string): string {
   const labels: Record<string, string> = {
     LOBBY: "等待队长",
@@ -506,7 +664,45 @@ function readSession(): Session | undefined {
 }
 
 function saveSession(session: Session) {
-  sessionStorage.setItem("lol-auction-session", JSON.stringify(session));
+  const remembered = { ...session, rememberedAt: new Date().toISOString() };
+  sessionStorage.setItem("lol-auction-session", JSON.stringify(remembered));
+  const others = readRememberedSessions().filter(
+    (candidate) => candidate.code !== session.code || candidate.token !== session.token,
+  );
+  localStorage.setItem(
+    "lol-auction-remembered-sessions",
+    JSON.stringify([remembered, ...others].slice(0, 20)),
+  );
+}
+
+function readRememberedSessions(): Session[] {
+  try {
+    const value = localStorage.getItem("lol-auction-remembered-sessions");
+    if (!value) return [];
+    const parsed = JSON.parse(value) as unknown;
+    if (!Array.isArray(parsed)) return [];
+    return parsed.filter(isSession).sort((left, right) =>
+      (right.rememberedAt ?? "").localeCompare(left.rememberedAt ?? ""));
+  } catch {
+    return [];
+  }
+}
+
+function forgetRememberedSession(session: Session): void {
+  const remaining = readRememberedSessions().filter(
+    (candidate) => candidate.code !== session.code || candidate.token !== session.token,
+  );
+  localStorage.setItem("lol-auction-remembered-sessions", JSON.stringify(remaining));
+}
+
+function isSession(value: unknown): value is Session {
+  if (!value || typeof value !== "object") return false;
+  const candidate = value as Partial<Session>;
+  return (
+    typeof candidate.code === "string" &&
+    typeof candidate.token === "string" &&
+    (candidate.role === "ADMIN" || candidate.role === "CAPTAIN")
+  );
 }
 
 function messageOf(error: unknown) {
