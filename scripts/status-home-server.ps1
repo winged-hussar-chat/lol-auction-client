@@ -17,7 +17,17 @@ if (-not (Test-Path -LiteralPath $environmentFile -PathType Leaf)) {
 Push-Location $projectRoot
 try {
   & docker compose --env-file $environmentFile -f $composeFile ps
+  if ($LASTEXITCODE -ne 0) { throw "Docker Compose status check failed." }
+
+  $expectedServices = @("postgres", "server", "web", "gateway")
+  $runningServices = @(& docker compose --env-file $environmentFile -f $composeFile ps --status running --services)
+  $missingServices = @($expectedServices | Where-Object { $_ -notin $runningServices })
+  if ($missingServices.Count -gt 0) {
+    throw "Some services are not running: $($missingServices -join ', ')"
+  }
+
   & $tailscaleExecutable funnel status
+  if ($LASTEXITCODE -ne 0) { throw "Tailscale Funnel status check failed." }
 
   $gatewayPortLine = Get-Content -LiteralPath $environmentFile |
     Where-Object { $_ -match '^HOME_GATEWAY_PORT=' } |
@@ -36,9 +46,10 @@ try {
       Write-Host "Public health: $($publicHealth.status)"
       Write-Host "Public URL: https://$hostname"
     } catch {
-      Write-Warning "Public URL is not ready yet. Funnel DNS can take up to 10 minutes: https://$hostname"
+      throw "Public URL is not ready. Funnel DNS can take up to 10 minutes: https://$hostname"
     }
   }
+  Write-Host "MATCH SERVER READY" -ForegroundColor Green
 } finally {
   Pop-Location
 }

@@ -2,6 +2,7 @@ import type { GameState, Position } from "@lol-auction/game-core";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { io } from "socket.io-client";
+import { buildCandidateList, type CandidateProgress } from "./auction-view";
 import "./styles.css";
 
 const serverUrl = import.meta.env.VITE_SERVER_URL ?? "http://localhost:3001";
@@ -546,6 +547,13 @@ function AuctionPanel(props: {
   const round = auction.round!;
   const player = props.state.players[round.playerId]!;
   const currentCaptain = props.state.captains[round.captainOrder[round.nextCaptainIndex]!]!;
+  const candidates = buildCandidateList(auction, props.state.players);
+  const candidateProgressLabel: Record<CandidateProgress, string> = {
+    CURRENT: "正在竞拍",
+    UPCOMING: "待竞拍",
+    SOLD: "已成交",
+    PASSED: "本阶段未成交",
+  };
   return (
     <section className="auction-layout">
       <article className="player-focus panel">
@@ -578,6 +586,25 @@ function AuctionPanel(props: {
             <button className="ghost" onClick={() => props.command("auction:action", { type: "PASS" })}>PASS</button>
           </div>
         ) : <p className="waiting">等待当前队长操作…</p>}
+      </article>
+      <article className="candidate-panel panel">
+        <div className="candidate-heading">
+          <div>
+            <p className="eyebrow">POSITION CANDIDATES</p>
+            <h2>{auction.position} 候选名单</h2>
+          </div>
+          <span>当前第 {auction.cursor + 1} / {auction.candidateIds.length} 名</span>
+        </div>
+        <p className="candidate-note">本位置顺序已经固定并对所有队长公开。</p>
+        <div className="candidate-list">
+          {candidates.map((candidate) => (
+            <div className={`candidate-item ${candidate.progress.toLowerCase()}`} key={candidate.playerId}>
+              <span className="candidate-number">{candidate.order}</span>
+              <strong>{candidate.playerId}</strong>
+              <span className="candidate-progress">{candidateProgressLabel[candidate.progress]}</span>
+            </div>
+          ))}
+        </div>
       </article>
     </section>
   );

@@ -94,24 +94,34 @@ scripts/stop-home-server.cmd
 
 ## 6. 备份
 
-在 PowerShell 中运行：
+双击：
 
-```powershell
-./scripts/backup-home-server.ps1
+```text
+scripts/backup-home-server.cmd
 ```
 
-备份写入 `backups` 文件夹。重要比赛前后都应备份，并复制到另一块磁盘或网盘。
+备份写入 `backups` 文件夹。停止服务器时也会在关闭容器前自动创建一次备份。重要比赛前后应把备份复制到另一块磁盘或网盘。
 
 ## 7. 生成队长客户端
 
-公开地址验证成功后，把它写入 GitHub 仓库变量：
+开发电脑可以直接双击：
+
+```text
+scripts/build-windows-client.cmd
+```
+
+脚本会读取当前 Funnel 地址、检查公网服务器，然后把安装包、`SHA256.txt` 和 `release-info.txt` 写入 `release` 文件夹。
+
+也可以把公开地址写入 GitHub 仓库变量：
 
 ```text
 Settings → Secrets and variables → Actions → Variables
 PUBLIC_SERVER_URL=https://电脑名.你的网络.ts.net
 ```
 
-然后运行 `Build Windows desktop client` 工作流。生成的 `.exe` 已固定连接该 Funnel 地址，队长无需配置服务器。
+然后运行 `Build Windows desktop client` 工作流。也可以在手动运行工作流时直接填写 `public_server_url`。生成的 `.exe` 已固定连接该 Funnel 地址，队长无需配置服务器。
+
+分发时同时发送 [队长客户端使用说明](captain-client.md) 和 `SHA256.txt`。
 
 ## 8. 已知限制
 

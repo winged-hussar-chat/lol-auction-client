@@ -1,6 +1,6 @@
 [package]
 name = "lol-auction-client"
-version = "0.1.0"
+version = "1.0.0"
 description = "英雄联盟比赛选人桌面客户端"
 authors = ["LoL Auction Client"]
 edition = "2021"

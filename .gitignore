@@ -6,6 +6,7 @@ dist/
 deploy/.env.production
 deploy/.env.home
 backups/
+release/
 coverage/
 *.log
 *.tsbuildinfo

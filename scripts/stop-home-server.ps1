@@ -1,5 +1,7 @@
 [CmdletBinding()]
-param()
+param(
+  [switch]$SkipBackup
+)
 
 $ErrorActionPreference = "Stop"
 $projectRoot = Split-Path -Parent $PSScriptRoot
@@ -10,6 +12,18 @@ $environmentFile = Join-Path $projectRoot "deploy/.env.home"
 Assert-Administrator
 $tailscaleExecutable = Get-TailscaleExecutable
 & $tailscaleExecutable funnel --https=443 off
+
+if (-not $SkipBackup -and
+    (Get-Command docker -ErrorAction SilentlyContinue) -and
+    (Test-Path -LiteralPath $environmentFile -PathType Leaf)) {
+  $runningServices = @(& docker compose --env-file $environmentFile -f $composeFile ps --status running --services)
+  if ($LASTEXITCODE -eq 0 -and "postgres" -in $runningServices) {
+    Write-Host "Creating a final database backup before stopping containers..."
+    & (Join-Path $PSScriptRoot "backup-home-server.ps1")
+  } else {
+    Write-Host "PostgreSQL is not running; no final backup was created."
+  }
+}
 
 if ((Get-Command docker -ErrorAction SilentlyContinue) -and
     (Test-Path -LiteralPath $environmentFile -PathType Leaf)) {

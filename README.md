@@ -3,6 +3,8 @@
 面向 6–8 名队长的《英雄联盟》多人在线选人系统。项目以仓库根目录的
 `requirements.txt` 作为 V1.0 唯一规则基线。
 
+当前正式版本：`1.0.0`。更新内容见 [`CHANGELOG.md`](CHANGELOG.md)。
+
 ## 技术栈
 
 - React + TypeScript：队长端与管理员端界面
@@ -107,6 +109,8 @@ pnpm desktop:dev
 pnpm desktop:build
 ```
 
+家庭服务器已经启动时，也可以直接双击 `scripts/build-windows-client.cmd`。脚本会自动读取 Funnel 地址、检查公网健康状态，并把便于分发的安装包、SHA-256 和版本信息写入被 Git 忽略的 `release` 文件夹。
+
 本地构建默认连接 `http://localhost:3001`。生成可分发版本前，必须将服务器地址换成
 云端 HTTPS 地址：
 
@@ -120,3 +124,5 @@ pnpm desktop:build
 ## 家庭服务器模式
 
 低于 10 人的非商业比赛可以由管理员 Windows 电脑运行服务器，并通过 Tailscale Funnel 免费提供公网 HTTPS 地址。安装和启动步骤见 [家庭服务器说明](docs/home-server.md)。
+
+发送安装包时请同时发送 [队长客户端使用说明](docs/captain-client.md) 和 `release/SHA256.txt`。
