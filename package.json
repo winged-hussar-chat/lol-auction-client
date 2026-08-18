@@ -6,6 +6,9 @@
   "scripts": {
     "build": "pnpm --recursive build",
     "dev": "pnpm --parallel --filter @lol-auction/server --filter @lol-auction/web dev",
+    "desktop:dev": "pnpm --filter @lol-auction/web tauri dev",
+    "desktop:build": "pnpm --filter @lol-auction/web tauri build",
+    "server:dev": "pnpm --filter @lol-auction/server dev",
     "test": "pnpm --recursive test",
     "typecheck": "pnpm --recursive typecheck"
   },

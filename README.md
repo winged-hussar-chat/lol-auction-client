@@ -83,3 +83,36 @@ docker compose up --build
 
 客户端默认位于 `http://localhost:8080`。正式部署和未来 Windows 桌面客户端的说明见
 [`docs/deployment.md`](docs/deployment.md)。
+
+## Windows 桌面客户端
+
+开发电脑需要先安装 Tauri 官方要求的 Rust、Microsoft C++ Build Tools 和 WebView2。
+普通队长电脑不需要安装这些开发工具，只需要运行最终安装包。
+
+本地桌面测试时，先启动游戏服务器：
+
+```powershell
+pnpm server:dev
+```
+
+另开一个终端启动桌面开发窗口：
+
+```powershell
+pnpm desktop:dev
+```
+
+生成 Windows 客户端和 NSIS 安装包：
+
+```powershell
+pnpm desktop:build
+```
+
+本地构建默认连接 `http://localhost:3001`。生成可分发版本前，必须将服务器地址换成
+云端 HTTPS 地址：
+
+```powershell
+$env:VITE_SERVER_URL = "https://api.example.com"
+pnpm desktop:build
+```
+
+未签名安装包可能触发 Windows“未知发布者”警告。面向正式用户分发前应确定代码签名方案。

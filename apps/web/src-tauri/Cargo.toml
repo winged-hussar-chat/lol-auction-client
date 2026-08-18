@@ -1,0 +1,16 @@
+[package]
+name = "lol-auction-client"
+version = "0.1.0"
+description = "英雄联盟比赛选人桌面客户端"
+authors = ["LoL Auction Client"]
+edition = "2021"
+
+[lib]
+name = "lol_auction_client_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = [] }

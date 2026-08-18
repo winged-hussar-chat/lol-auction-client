@@ -41,7 +41,7 @@ POSTGRES_PASSWORD=使用强随机密码
 
 ## Windows 桌面客户端路线
 
-后续使用 Tauri 将现有 Web 界面包装为 Windows 客户端。桌面客户端只负责展示和操作，继续连接同一个云端 `server`；不会把比赛判定逻辑复制到本机。
+项目已经使用 Tauri 2 将现有 Web 界面包装为 Windows 客户端。桌面客户端只负责展示和操作，继续连接同一个云端 `server`；不会把比赛判定逻辑复制到本机。
 
 预期交付包括：
 
@@ -50,4 +50,22 @@ POSTGRES_PASSWORD=使用强随机密码
 - 内置服务器地址，普通用户不需要配置端口或数据库。
 - 自动重连并恢复本机保存的房间身份。
 
-Windows 代码签名和自动更新将在桌面封装阶段单独决定。
+### 本地测试构建
+
+先运行 `pnpm server:dev`，再运行 `pnpm desktop:dev`。发布构建使用：
+
+```powershell
+pnpm desktop:build
+```
+
+默认服务器地址是 `http://localhost:3001`，仅适合当前电脑测试。正式打包时通过
+`VITE_SERVER_URL` 传入云端 HTTPS API 地址。服务器 `WEB_ORIGIN` 必须包含
+`http://tauri.localhost` 和 `tauri://localhost`。
+
+### 发布前仍需决定
+
+- 云端服务器与域名。
+- HTTPS 与 WebSocket 安全连接。
+- Windows 代码签名证书。
+- 自动更新服务及签名密钥。
+- 是否同时提供安装包与便携版程序。

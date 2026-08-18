@@ -13,18 +13,22 @@ import { SessionConnectionTracker } from "./sessions/connection-tracker.js";
 
 const port = Number(process.env.PORT ?? 3001);
 const host = process.env.HOST ?? "0.0.0.0";
-const webOrigin = process.env.WEB_ORIGIN ?? "http://localhost:5173";
+const webOrigins = (process.env.WEB_ORIGIN ??
+  "http://localhost:5173,http://tauri.localhost,tauri://localhost")
+  .split(",")
+  .map((origin) => origin.trim())
+  .filter(Boolean);
 
 const repository = await createRepository();
 const rooms = new RoomService(repository);
 const roomCommands = new RoomCommandQueue();
 const app = Fastify({ logger: true });
-await app.register(cors, { origin: webOrigin });
+await app.register(cors, { origin: webOrigins });
 await app.register(multipart, {
   limits: { fileSize: 5 * 1024 * 1024, files: 1 },
 });
 
-const io = new SocketServer(app.server, { cors: { origin: webOrigin } });
+const io = new SocketServer(app.server, { cors: { origin: webOrigins } });
 const activeSessions = new SessionConnectionTracker();
 
 app.get("/health", async () => ({
