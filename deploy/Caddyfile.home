@@ -1,0 +1,12 @@
+:80 {
+	encode zstd gzip
+
+	@backend path /api/* /socket.io/* /health /health/*
+	handle @backend {
+		reverse_proxy server:3001
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
+}

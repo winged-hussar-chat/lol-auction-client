@@ -116,3 +116,7 @@ pnpm desktop:build
 ```
 
 未签名安装包可能触发 Windows“未知发布者”警告。面向正式用户分发前应确定代码签名方案。
+
+## 家庭服务器模式
+
+低于 10 人的非商业比赛可以由管理员 Windows 电脑运行服务器，并通过 Tailscale Funnel 免费提供公网 HTTPS 地址。安装和启动步骤见 [家庭服务器说明](docs/home-server.md)。

@@ -1,8 +1,10 @@
 node_modules/
+.pnpm-store/
 dist/
 .env
 .env.local
 deploy/.env.production
+deploy/.env.home
 backups/
 coverage/
 *.log

@@ -345,7 +345,7 @@ function Room(props: {
             {session.role === "ADMIN" ? "管理员" : myCaptain?.name ?? "队长"}
           </span>
           <span className={props.connected ? "connection compact connected" : "connection compact"}>
-            {props.connected ? "在线" : "离线"}
+            {props.connected ? "服务器已连接" : "正在重新连接"}
           </span>
           <button className="ghost" onClick={props.onLeave}>返回登录页</button>
         </div>

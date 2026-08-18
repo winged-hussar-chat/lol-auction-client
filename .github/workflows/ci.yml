@@ -20,7 +20,24 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - run: sh -n scripts/backup-database.sh scripts/restore-database.sh
+      - run: sh -n scripts/*.sh
+      - name: Check PowerShell script syntax
+        shell: pwsh
+        run: |
+          $hasErrors = $false
+          Get-ChildItem scripts/*.ps1 | ForEach-Object {
+            $parseErrors = $null
+            [System.Management.Automation.Language.Parser]::ParseFile(
+              $_.FullName,
+              [ref]$null,
+              [ref]$parseErrors
+            ) | Out-Null
+            if ($parseErrors) {
+              $parseErrors | ForEach-Object { Write-Error "$($_.Extent.File): $($_.Message)" }
+              $hasErrors = $true
+            }
+          }
+          if ($hasErrors) { exit 1 }
       - run: pnpm typecheck
       - run: pnpm test
       - run: pnpm build

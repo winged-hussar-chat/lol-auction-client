@@ -1,6 +1,9 @@
 .git
 **/node_modules
 **/dist
+**/target
 **/.env
+.pnpm-store
+backups
 coverage
 *.log

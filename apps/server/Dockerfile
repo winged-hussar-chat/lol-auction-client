@@ -1,4 +1,5 @@
-FROM node:22-slim
+ARG NODE_IMAGE=node:22-slim
+FROM ${NODE_IMAGE}
 
 WORKDIR /app
 RUN corepack enable && corepack prepare pnpm@11.19.0 --activate
