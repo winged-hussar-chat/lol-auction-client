@@ -111,7 +111,7 @@ pnpm desktop:build
 云端 HTTPS 地址：
 
 ```powershell
-$env:VITE_SERVER_URL = "https://api.example.com"
+$env:VITE_SERVER_URL = "https://auction.example.com"
 pnpm desktop:build
 ```
 

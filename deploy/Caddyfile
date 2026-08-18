@@ -2,12 +2,15 @@
 	email {$ACME_EMAIL}
 }
 
-{$APP_DOMAIN} {
+{$PUBLIC_DOMAIN} {
 	encode zstd gzip
-	reverse_proxy web:80
-}
 
-{$API_DOMAIN} {
-	encode zstd gzip
-	reverse_proxy server:3001
+	@backend path /api/* /socket.io/* /health /health/*
+	handle @backend {
+		reverse_proxy server:3001
+	}
+
+	handle {
+		reverse_proxy web:80
+	}
 }

@@ -23,7 +23,7 @@ services:
       NODE_ENV: production
       PORT: 3001
       HOST: 0.0.0.0
-      WEB_ORIGIN: https://${APP_DOMAIN:?APP_DOMAIN must be set},http://tauri.localhost,tauri://localhost
+      WEB_ORIGIN: https://${PUBLIC_DOMAIN:?PUBLIC_DOMAIN must be set},http://tauri.localhost,tauri://localhost
       DATABASE_URL: postgresql://${POSTGRES_USER:-lol_auction}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-lol_auction}
     depends_on:
       postgres:
@@ -40,7 +40,7 @@ services:
       context: ..
       dockerfile: apps/web/Dockerfile
       args:
-        VITE_SERVER_URL: https://${API_DOMAIN:?API_DOMAIN must be set}
+        VITE_SERVER_URL: https://${PUBLIC_DOMAIN:?PUBLIC_DOMAIN must be set}
     restart: unless-stopped
     depends_on:
       server:
@@ -51,8 +51,7 @@ services:
     restart: unless-stopped
     environment:
       ACME_EMAIL: ${ACME_EMAIL:?ACME_EMAIL must be set}
-      APP_DOMAIN: ${APP_DOMAIN:?APP_DOMAIN must be set}
-      API_DOMAIN: ${API_DOMAIN:?API_DOMAIN must be set}
+      PUBLIC_DOMAIN: ${PUBLIC_DOMAIN:?PUBLIC_DOMAIN must be set}
     ports:
       - "80:80"
       - "443:443"

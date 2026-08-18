@@ -27,10 +27,9 @@ docker compose up --build
 
 ## 云端首次部署
 
-准备一台安装了 Docker Engine 与 Compose 插件的 Linux 云服务器，以及两个解析到该服务器公网 IP 的域名，例如：
+准备一台安装了 Docker Engine 与 Compose 插件的 Linux 云服务器，以及一个解析到该服务器公网 IP 的域名，例如：
 
-- `auction.example.com`：网页端。
-- `api.auction.example.com`：桌面端和网页端使用的 API。
+- `auction.example.com`：网页、桌面客户端 API 和实时连接共用的地址。
 
 云服务器防火墙必须允许 TCP 80、TCP 443 和 UDP 443。然后在项目根目录执行：
 
@@ -46,9 +45,9 @@ docker compose --env-file deploy/.env.production -f deploy/docker-compose.produc
 上线后验证：
 
 ```text
-https://api.auction.example.com/health/live
-https://api.auction.example.com/health/ready
 https://auction.example.com
+https://auction.example.com/health/live
+https://auction.example.com/health/ready
 ```
 
 两个健康检查都应返回成功状态。Caddy 会依据域名自动申请并续期证书，因此域名必须已经正确解析，且 80/443 端口能从公网访问。
@@ -107,7 +106,7 @@ Windows 上使用 `restore-database.ps1 -BackupFile <文件> -ConfirmRestore`，
 本地发布构建：
 
 ```powershell
-$env:VITE_SERVER_URL = "https://api.auction.example.com"
+$env:VITE_SERVER_URL = "https://auction.example.com"
 pnpm desktop:build
 ```
 
@@ -121,7 +120,7 @@ GitHub 仓库还提供手动工作流 `Build Windows desktop client`。首次使
 `Settings → Secrets and variables → Actions → Variables` 中创建：
 
 ```text
-PUBLIC_SERVER_URL=https://api.auction.example.com
+PUBLIC_SERVER_URL=https://auction.example.com
 ```
 
 随后在 `Actions` 页面手动运行该工作流，并从构建结果的 Artifacts 下载安装包。安装包保留 30 天。
