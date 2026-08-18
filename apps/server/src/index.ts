@@ -31,6 +31,23 @@ await app.register(multipart, {
 const io = new SocketServer(app.server, { cors: { origin: webOrigins } });
 const activeSessions = new SessionConnectionTracker();
 
+app.get("/health/live", async () => ({
+  status: "ok",
+  uptimeSeconds: Math.floor(process.uptime()),
+  persistence: process.env.DATABASE_URL ? "postgres" : "memory",
+}));
+
+app.get("/health/ready", async (_request, reply) => {
+  try {
+    await repository.healthCheck();
+    return { status: "ready" };
+  } catch (error) {
+    app.log.error({ error }, "Readiness check failed");
+    return reply.code(503).send({ status: "not_ready" });
+  }
+});
+
+// Kept for compatibility with existing local checks and bookmarks.
 app.get("/health", async () => ({
   status: "ok",
   persistence: process.env.DATABASE_URL ? "postgres" : "memory",
@@ -190,7 +207,38 @@ io.on("connection", (socket) => {
   });
 });
 
+let shutdownStarted = false;
+
+for (const signal of ["SIGINT", "SIGTERM"] as const) {
+  process.once(signal, () => {
+    void shutdown(signal);
+  });
+}
+
 await app.listen({ port, host });
+
+async function shutdown(signal: NodeJS.Signals): Promise<void> {
+  if (shutdownStarted) return;
+  shutdownStarted = true;
+  app.log.info({ signal }, "Graceful shutdown started");
+
+  const forceExitTimer = setTimeout(() => {
+    app.log.error("Graceful shutdown timed out");
+    process.exit(1);
+  }, 10_000);
+  forceExitTimer.unref();
+
+  try {
+    io.disconnectSockets(true);
+    await app.close();
+    await repository.close();
+    clearTimeout(forceExitTimer);
+    process.exit(0);
+  } catch (error) {
+    app.log.error({ error }, "Graceful shutdown failed");
+    process.exit(1);
+  }
+}
 
 async function createRepository(): Promise<RoomRepository> {
   const connectionString = process.env.DATABASE_URL;

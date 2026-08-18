@@ -1,0 +1,37 @@
+name: Build Windows desktop client
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      VITE_SERVER_URL: ${{ vars.PUBLIC_SERVER_URL }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.19.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Check public server URL
+        shell: pwsh
+        run: |
+          if (-not $env:VITE_SERVER_URL.StartsWith("https://")) {
+            throw "Repository variable PUBLIC_SERVER_URL must be an https:// URL"
+          }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm desktop:build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lol-auction-windows-installer
+          path: apps/web/src-tauri/target/release/bundle/nsis/*.exe
+          if-no-files-found: error
+          retention-days: 30

@@ -49,4 +49,12 @@ export class PostgresRoomRepository implements RoomRepository {
       ],
     );
   }
+
+  async healthCheck(): Promise<void> {
+    await this.pool.query("SELECT 1");
+  }
+
+  async close(): Promise<void> {
+    await this.pool.end();
+  }
 }

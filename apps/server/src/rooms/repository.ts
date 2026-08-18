@@ -3,6 +3,8 @@ import type { StoredRoom } from "./types.js";
 export interface RoomRepository {
   loadByCode(code: string): Promise<StoredRoom | undefined>;
   save(room: StoredRoom): Promise<void>;
+  healthCheck(): Promise<void>;
+  close(): Promise<void>;
 }
 
 export class InMemoryRoomRepository implements RoomRepository {
@@ -16,4 +18,8 @@ export class InMemoryRoomRepository implements RoomRepository {
   async save(room: StoredRoom): Promise<void> {
     this.rooms.set(room.code, structuredClone(room));
   }
+
+  async healthCheck(): Promise<void> {}
+
+  async close(): Promise<void> {}
 }

@@ -1,71 +1,143 @@
-# 部署与桌面客户端路线
+# 部署、备份与桌面客户端发布
 
-## 当前部署形态
+## 架构
 
-当前版本由三个长期运行的服务组成：
+正式版本由四个容器组成：
 
-- `web`：管理员与队长使用的界面。
+- `caddy`：唯一暴露到公网的入口，自动申请和续期 HTTPS 证书，并转发 WebSocket。
+- `web`：管理员与队长的网页备用入口。
 - `server`：房间、权限、比赛状态和实时同步的唯一权威来源。
-- `postgres`：房间快照和操作审计记录的持久化存储。
+- `postgres`：房间快照和操作记录的持久化存储。
 
-本地验证部署需要安装 Docker Desktop，然后在项目根目录运行：
+桌面客户端和网页端连接同一个云端 `server`。数据库、`server` 和 `web` 均不直接暴露公网端口。
+
+## 本地验证
+
+安装 Docker Desktop 后，在项目根目录运行：
 
 ```powershell
 docker compose up --build
 ```
 
-默认访问地址：
+默认地址：
 
 - 客户端：`http://localhost:8080`
-- 服务器健康检查：`http://localhost:3001/health`
+- 存活检查：`http://localhost:3001/health/live`
+- 数据库就绪检查：`http://localhost:3001/health/ready`
 
-首次正式部署前必须修改 `POSTGRES_PASSWORD`，并根据域名设置：
+## 云端首次部署
 
-```dotenv
-PUBLIC_WEB_ORIGIN=https://auction.example.com
-PUBLIC_SERVER_URL=https://api.auction.example.com
-POSTGRES_PASSWORD=使用强随机密码
+准备一台安装了 Docker Engine 与 Compose 插件的 Linux 云服务器，以及两个解析到该服务器公网 IP 的域名，例如：
+
+- `auction.example.com`：网页端。
+- `api.auction.example.com`：桌面端和网页端使用的 API。
+
+云服务器防火墙必须允许 TCP 80、TCP 443 和 UDP 443。然后在项目根目录执行：
+
+```bash
+cp deploy/.env.production.example deploy/.env.production
+# 编辑 deploy/.env.production，替换所有 example 值
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml up -d --build
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml ps
 ```
 
-数据库存放在 Docker 命名卷 `lol_auction_data` 中。重新构建或重启容器不会删除该卷；禁止在比赛期间执行 `docker compose down -v`。
+`POSTGRES_PASSWORD` 请使用至少 32 位的随机英文字母和数字，不要保留示例密码。真实的 `deploy/.env.production` 已被 Git 忽略，禁止提交到仓库。
 
-## 故障恢复检查
+上线后验证：
 
-正式比赛前应完成一次以下演练：
+```text
+https://api.auction.example.com/health/live
+https://api.auction.example.com/health/ready
+https://auction.example.com
+```
 
-1. 创建房间、加入队长并开始比赛。
-2. 完成至少一轮报价。
-3. 重启 `server` 容器。
-4. 重新打开客户端并确认房间阶段、顺序、报价、队伍和预算保持一致。
-5. 管理员打开“比赛操作记录”，确认重连前后的事件可查看。
+两个健康检查都应返回成功状态。Caddy 会依据域名自动申请并续期证书，因此域名必须已经正确解析，且 80/443 端口能从公网访问。
 
-## Windows 桌面客户端路线
+## 日常更新
 
-项目已经使用 Tauri 2 将现有 Web 界面包装为 Windows 客户端。桌面客户端只负责展示和操作，继续连接同一个云端 `server`；不会把比赛判定逻辑复制到本机。
+更新前先备份数据库，再重新构建容器：
 
-预期交付包括：
+```bash
+sh scripts/backup-database.sh
+git pull
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml up -d --build
+```
 
-- 管理员与队长共用的 Windows 安装包或便携版程序。
-- 启动后直接显示“创建比赛 / 加入比赛”。
-- 内置服务器地址，普通用户不需要配置端口或数据库。
-- 自动重连并恢复本机保存的房间身份。
-
-### 本地测试构建
-
-先运行 `pnpm server:dev`，再运行 `pnpm desktop:dev`。发布构建使用：
+查看运行状态和服务端日志：
 
 ```powershell
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml ps
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml logs --tail 200 server caddy
+```
+
+不要运行 `docker compose down -v`，它会删除数据库和 HTTPS 证书卷。
+
+## 数据库备份与恢复
+
+备份文件默认写入不受 Git 管理的 `backups` 文件夹：
+
+云端 Linux：
+
+```bash
+sh scripts/backup-database.sh
+```
+
+本地 Windows PowerShell：
+
+```powershell
+./scripts/backup-database.ps1
+```
+
+恢复会清理并替换当前数据库内容，必须明确传入确认开关，并应只在维护窗口执行：
+
+云端 Linux：
+
+```bash
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml stop server
+sh scripts/restore-database.sh ./backups/lol-auction-日期时间.dump --confirm-restore
+docker compose --env-file deploy/.env.production -f deploy/docker-compose.production.yml start server
+```
+
+Windows 上使用 `restore-database.ps1 -BackupFile <文件> -ConfirmRestore`，并同样在恢复前停止、恢复后启动 `server`。
+
+正式使用前至少演练一次“备份 → 新建测试房间 → 恢复 → 重连原房间”。备份文件应额外复制到另一台设备或对象存储，不能只保留在服务器本机。
+
+## Windows 桌面客户端
+
+本地发布构建：
+
+```powershell
+$env:VITE_SERVER_URL = "https://api.auction.example.com"
 pnpm desktop:build
 ```
 
-默认服务器地址是 `http://localhost:3001`，仅适合当前电脑测试。正式打包时通过
-`VITE_SERVER_URL` 传入云端 HTTPS API 地址。服务器 `WEB_ORIGIN` 必须包含
-`http://tauri.localhost` 和 `tauri://localhost`。
+生成的 NSIS 安装包位于：
 
-### 发布前仍需决定
+```text
+apps/web/src-tauri/target/release/bundle/nsis/
+```
 
-- 云端服务器与域名。
-- HTTPS 与 WebSocket 安全连接。
-- Windows 代码签名证书。
-- 自动更新服务及签名密钥。
-- 是否同时提供安装包与便携版程序。
+GitHub 仓库还提供手动工作流 `Build Windows desktop client`。首次使用前，在仓库的
+`Settings → Secrets and variables → Actions → Variables` 中创建：
+
+```text
+PUBLIC_SERVER_URL=https://api.auction.example.com
+```
+
+随后在 `Actions` 页面手动运行该工作流，并从构建结果的 Artifacts 下载安装包。安装包保留 30 天。
+
+## 自动检查
+
+每次推送和 Pull Request 都会自动执行：
+
+```text
+pnpm typecheck
+pnpm test
+pnpm build
+```
+
+## 正式发布前仍需决定
+
+- 云服务器供应商、地区和域名。
+- Windows 代码签名证书；未签名安装包可测试，但 Windows 会显示未知发布者警告。
+- 是否加入签名式自动更新；第一版可以先通过群文件手动分发新版安装包。
