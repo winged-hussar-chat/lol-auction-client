@@ -33,6 +33,7 @@ jobs:
             throw "Workflow input public_server_url or repository variable PUBLIC_SERVER_URL must be an https:// URL"
           }
       - run: pnpm install --frozen-lockfile
+      - run: pnpm --filter @lol-auction/game-core build
       - run: pnpm desktop:build
       - uses: actions/upload-artifact@v4
         with:
