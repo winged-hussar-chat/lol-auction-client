@@ -67,6 +67,8 @@ export function validatePlayerDrafts(
         id,
         primaryPosition: primary,
         secondaryPositions: secondary,
+        ...(draft.rank?.trim() ? { rank: draft.rank.trim() } : {}),
+        ...(draft.declaration?.trim() ? { declaration: draft.declaration.trim() } : {}),
         status: "AVAILABLE",
       });
     }
@@ -110,8 +112,15 @@ export function validatePlayerDrafts(
 }
 
 function normalizePosition(value: string): Position | undefined {
-  const normalized = value.trim().toUpperCase();
-  return positionSet.has(normalized) ? (normalized as Position) : undefined;
+  const normalized = value.trim().toUpperCase().replace(/[\s_-]/g, "");
+  const aliases: Record<string, Position> = {
+    MID: "MID", 中单: "MID", 中路: "MID",
+    JUG: "JUG", JG: "JUG", 打野: "JUG",
+    ADC: "ADC", AD: "ADC", 下路: "ADC", 射手: "ADC",
+    SUP: "SUP", SUPPORT: "SUP", 辅助: "SUP",
+  };
+  const position = aliases[normalized];
+  return position && positionSet.has(position) ? position : undefined;
 }
 
 function addError(

@@ -28,6 +28,8 @@ export interface Player {
   id: string;
   primaryPosition: Position;
   secondaryPositions: readonly Position[];
+  rank?: string | undefined;
+  declaration?: string | undefined;
   status: PlayerStatus;
   soldToCaptainId?: string | undefined;
   soldPosition?: Position | undefined;
@@ -108,6 +110,8 @@ export interface PlayerDraft {
   id: string;
   primaryPosition: string;
   secondaryPositions: readonly string[];
+  rank?: string | undefined;
+  declaration?: string | undefined;
 }
 
 export interface ImportIssue {

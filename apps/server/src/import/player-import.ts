@@ -7,6 +7,8 @@ const aliases = {
   secondary1: ["secondaryposition1", "次位置1", "第一次位置"],
   secondary2: ["secondaryposition2", "次位置2", "第二次位置"],
   secondary3: ["secondaryposition3", "次位置3", "第三次位置"],
+  rank: ["rank", "段位", "当前段位"],
+  declaration: ["declaration", "参赛宣言", "竞选宣言", "宣言"],
 } as const;
 
 export class ExcelImportError extends Error {
@@ -35,6 +37,8 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
     secondary1: findColumn(headerMap, aliases.secondary1),
     secondary2: findColumn(headerMap, aliases.secondary2),
     secondary3: findColumn(headerMap, aliases.secondary3),
+    rank: findColumn(headerMap, aliases.rank),
+    declaration: findColumn(headerMap, aliases.declaration),
   };
   if (!columns.id || !columns.primary || !columns.secondary1) {
     throw new ExcelImportError(
@@ -45,10 +49,10 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
   const drafts: PlayerDraft[] = [];
   for (let rowNumber = 2; rowNumber <= sheet.rowCount; rowNumber += 1) {
     const row = sheet.getRow(rowNumber);
-    const values = [columns.id, columns.primary, columns.secondary1].map(
-      (column) => cellText(row, column),
-    );
+    const values = [columns.id, columns.primary, columns.secondary1].map((column) => cellText(row, column));
     if (values.every((value) => !value)) continue;
+    const rank = nullableText(cellText(row, columns.rank));
+    const declaration = nullableText(cellText(row, columns.declaration));
     drafts.push({
       sourceRow: rowNumber,
       id: values[0] ?? "",
@@ -58,6 +62,8 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
         nullablePositionText(cellText(row, columns.secondary2)),
         nullablePositionText(cellText(row, columns.secondary3)),
       ].filter(Boolean),
+      ...(rank ? { rank } : {}),
+      ...(declaration ? { declaration } : {}),
     });
   }
   if (drafts.length === 0) throw new ExcelImportError("Excel 文件没有选手数据");
@@ -81,5 +87,10 @@ function cellText(row: ExcelJS.Row, column: number | undefined): string {
 }
 
 function nullablePositionText(value: string): string {
-  return value.trim().toLowerCase() === "null" ? "" : value.trim();
+  return nullableText(value);
+}
+
+function nullableText(value: string): string {
+  const normalized = value.trim().toLowerCase();
+  return normalized === "null" || normalized === "无" || normalized === "-" ? "" : value.trim();
 }

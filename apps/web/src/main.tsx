@@ -1,4 +1,4 @@
-import type { GameState, Position } from "@lol-auction/game-core";
+import { advanceGame, createInitialState, startGame, submitAuctionAction, type GameState, type Position } from "@lol-auction/game-core";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { io } from "socket.io-client";
@@ -277,11 +277,13 @@ function Room(props: {
   const [report, setReport] = useState<Validation>();
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>([]);
   const [auditOpen, setAuditOpen] = useState(false);
-  const myCaptain = session.captainId ? state?.captains[session.captainId] : undefined;
-  const round = state?.auction?.round;
+  const [previewState, setPreviewState] = useState<GameState>();
+  const displayedState = previewState ?? state;
+  const myCaptain = session.captainId ? displayedState?.captains[session.captainId] : undefined;
+  const round = displayedState?.auction?.round;
   const currentCaptainId = round?.captainOrder[round.nextCaptainIndex];
   const myTurn = session.role === "CAPTAIN" && currentCaptainId === session.captainId;
-  const freeCaptainId = state?.freePick?.captainOrder[state.freePick.captainIndex];
+  const freeCaptainId = displayedState?.freePick?.captainOrder[displayedState.freePick.captainIndex];
   const myFreeTurn = session.role === "CAPTAIN" && freeCaptainId === session.captainId;
   const missingPositions = positions.filter((position) => !myCaptain?.roster[position]);
 
@@ -291,12 +293,27 @@ function Room(props: {
     }
   }, [myCaptain, freePosition, missingPositions]);
 
-  if (!state) return <main className="loading">正在恢复房间状态…</main>;
+  if (!state || !displayedState) return <main className="loading">正在恢复房间状态…</main>;
 
   const command = (event: string, payload: Record<string, unknown> = {}) =>
     props.run(async () => {
+      if (previewState && event === "auction:action") {
+        const active = previewState.auction?.round;
+        if (!active) return;
+        const action = payload.type === "BID" ? { type: "BID" as const, amount: Number(payload.amount) } : { type: "PASS" as const };
+        const result = submitAuctionAction(previewState, active.captainOrder[active.nextCaptainIndex]!, action);
+        setPreviewState(result.result ? advanceGame(result.state, () => 0) : result.state);
+        return;
+      }
       await emitAck(event, { code: session.code, token: session.token, ...payload });
     });
+
+  function startPreview() {
+    if (session.role !== "ADMIN" || !state || Object.keys(state.players).length === 0) return;
+    const captains = Array.from({ length: 6 }, (_, index) => ({ id: `preview-${index + 1}`, name: `预览队长${index + 1}` }));
+    const base = createInitialState({ roomId: `${state.roomId}-preview`, players: Object.values(state.players), captains });
+    setPreviewState(startGame(base, () => 0, { allowInsufficientPlayers: true }));
+  }
 
   async function upload(file: File) {
     await props.run(async () => {
@@ -363,7 +380,7 @@ function Room(props: {
         <section className="admin-bar panel">
           <div>
             <h2>主持人控制台</h2>
-            <p>{state.captainIds.length} 名队长 · {Object.keys(state.players).length} 名选手</p>
+            <p>{state.captainIds.length} 名队长 · {Object.keys(state.players).length} 名选手{previewState ? " · 预览模式" : ""}</p>
           </div>
           <div className="admin-actions">
             {(state.phase === "LOBBY" || state.phase === "PLAYER_IMPORT") && (
@@ -382,6 +399,10 @@ function Room(props: {
             {(state.phase === "LOBBY" || state.phase === "PLAYER_IMPORT") && (
               <button disabled={props.busy} onClick={() => command("game:start")}>开始比赛</button>
             )}
+            {(state.phase === "LOBBY" || state.phase === "PLAYER_IMPORT") && Object.keys(state.players).length > 0 && !previewState && (
+              <button className="ghost" disabled={props.busy} onClick={startPreview}>预览拍卖</button>
+            )}
+            {previewState && <button className="ghost" onClick={() => setPreviewState(undefined)}>退出预览</button>}
             {!['LOBBY', 'PLAYER_IMPORT', 'PAUSED', 'FINISHED'].includes(state.phase) && (
               <button onClick={() => command("admin:pause")}>暂停</button>
             )}
@@ -405,7 +426,7 @@ function Room(props: {
       {session.role === "ADMIN" && auditOpen && (
         <AuditPanel
           events={auditEvents}
-          state={state}
+          state={displayedState}
           busy={props.busy}
           onRefresh={() => void loadAudit()}
         />
@@ -425,8 +446,8 @@ function Room(props: {
 
       {round && (
         <AuctionPanel
-          state={state}
-          myTurn={myTurn}
+          state={displayedState}
+          myTurn={myTurn || Boolean(previewState)}
           bid={bid}
           setBid={setBid}
           command={command}
@@ -561,6 +582,12 @@ function AuctionPanel(props: {
         <span className="position-tag">{auction.position}</span>
         <h2>{player.id}</h2>
         <p>主位置 {player.primaryPosition} · 次位置 {player.secondaryPositions.join(" / ")}</p>
+        {(player.rank || player.declaration) && (
+          <div className="player-details">
+            {player.rank && <div><span>段位</span><strong>{player.rank}</strong></div>}
+            {player.declaration && <div><span>竞选宣言</span><p>{player.declaration}</p></div>}
+          </div>
+        )}
         <div className="highest">
           <span>当前最高报价</span>
           <strong>{round.highestBid ? `¥${round.highestBid.amount}` : "暂无"}</strong>
