@@ -56,11 +56,11 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
     drafts.push({
       sourceRow: rowNumber,
       id: values[0] ?? "",
-      primaryPosition: values[1] ?? "",
+      primaryPosition: normalizePositionLabel(values[1] ?? ""),
       secondaryPositions: [
-        nullablePositionText(values[2] ?? ""),
-        nullablePositionText(cellText(row, columns.secondary2)),
-        nullablePositionText(cellText(row, columns.secondary3)),
+        normalizePositionLabel(nullablePositionText(values[2] ?? "")),
+        normalizePositionLabel(nullablePositionText(cellText(row, columns.secondary2))),
+        normalizePositionLabel(nullablePositionText(cellText(row, columns.secondary3))),
       ].filter(Boolean),
       ...(rank ? { rank } : {}),
       ...(declaration ? { declaration } : {}),
@@ -88,6 +88,17 @@ function cellText(row: ExcelJS.Row, column: number | undefined): string {
 
 function nullablePositionText(value: string): string {
   return nullableText(value);
+}
+
+function normalizePositionLabel(value: string): string {
+  const normalized = value.trim().toUpperCase().replace(/[\s_-]/g, "");
+  const aliases: Record<string, string> = {
+    MID: "MID", 中单: "MID", 中路: "MID",
+    JUG: "JUG", JG: "JUG", 打野: "JUG",
+    ADC: "ADC", AD: "ADC", 下路: "ADC", 射手: "ADC",
+    SUP: "SUP", SUPPORT: "SUP", 辅助: "SUP",
+  };
+  return aliases[normalized] ?? value.trim();
 }
 
 function nullableText(value: string): string {
