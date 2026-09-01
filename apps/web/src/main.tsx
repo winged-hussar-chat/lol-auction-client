@@ -1,8 +1,8 @@
-import { advanceGame, createInitialState, startGame, submitAuctionAction, type GameState, type Position } from "@lol-auction/game-core";
+import { advanceGame, submitAuctionAction, type GameState, type Position } from "@lol-auction/game-core";
 import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { io } from "socket.io-client";
-import { buildCandidateList, type CandidateProgress } from "./auction-view";
+import { buildCandidateList, createPreviewState, type CandidateProgress } from "./auction-view";
 import "./styles.css";
 
 const serverUrl = import.meta.env.VITE_SERVER_URL ?? "http://localhost:3001";
@@ -310,9 +310,7 @@ function Room(props: {
 
   function startPreview() {
     if (session.role !== "ADMIN" || !state || Object.keys(state.players).length === 0) return;
-    const captains = Array.from({ length: 6 }, (_, index) => ({ id: `preview-${index + 1}`, name: `预览队长${index + 1}` }));
-    const base = createInitialState({ roomId: `${state.roomId}-preview`, players: Object.values(state.players), captains });
-    setPreviewState(startGame(base, () => 0, { allowInsufficientPlayers: true }));
+    setPreviewState(createPreviewState(state));
   }
 
   async function upload(file: File) {
@@ -372,8 +370,8 @@ function Room(props: {
       {props.error && <p className="error-banner">{props.error}</p>}
       <section className="phase-strip">
         <span>当前阶段</span>
-        <strong>{phaseLabel(state.phase)}</strong>
-        <span>状态版本 {state.version}</span>
+        <strong>{previewState ? `预览 · ${phaseLabel(displayedState.phase)}` : phaseLabel(state.phase)}</strong>
+        <span>状态版本 {displayedState.version}</span>
       </section>
 
       {session.role === "ADMIN" && (

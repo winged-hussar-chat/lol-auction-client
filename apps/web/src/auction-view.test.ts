@@ -1,6 +1,7 @@
 import type { AuctionState, Player } from "@lol-auction/game-core";
 import { describe, expect, it } from "vitest";
-import { buildCandidateList } from "./auction-view";
+import { buildCandidateList, createPreviewState } from "./auction-view";
+import { createInitialState, type GameState } from "@lol-auction/game-core";
 
 function player(id: string, status: Player["status"] = "AVAILABLE"): Player {
   return {
@@ -44,5 +45,24 @@ describe("auction candidate list", () => {
       "CURRENT",
       "UPCOMING",
     ]);
+  });
+});
+
+describe("local auction preview", () => {
+  it("creates a local auction even when the real room has fewer than six captains", () => {
+    const state: GameState = createInitialState({
+      roomId: "room-1",
+      players: [player("P01")],
+      captains: [{ id: "captain-1", name: "正式队长" }],
+    });
+
+    const preview = createPreviewState(state);
+
+    expect(preview.roomId).toBe("room-1-preview");
+    expect(preview.phase).toBe("MAIN_MID");
+    expect(preview.auction?.round?.playerId).toBe("P01");
+    expect(preview.captainIds).toHaveLength(6);
+    expect(state.phase).toBe("LOBBY");
+    expect(state.players.P01?.status).toBe("AVAILABLE");
   });
 });

@@ -1,4 +1,4 @@
-import type { AuctionState, Player } from "@lol-auction/game-core";
+import { createInitialState, startGame, type AuctionState, type GameState, type Player } from "@lol-auction/game-core";
 
 export type CandidateProgress = "CURRENT" | "UPCOMING" | "SOLD" | "PASSED";
 
@@ -23,4 +23,17 @@ export function buildCandidateList(
     }
     return { playerId, order: index + 1, progress };
   });
+}
+
+export function createPreviewState(state: GameState): GameState {
+  const captains = Array.from({ length: 6 }, (_, index) => ({
+    id: `preview-${index + 1}`,
+    name: `预览队长${index + 1}`,
+  }));
+  const previewBase = createInitialState({
+    roomId: `${state.roomId}-preview`,
+    players: Object.values(state.players),
+    captains,
+  });
+  return startGame(previewBase, () => 0, { allowInsufficientPlayers: true });
 }
