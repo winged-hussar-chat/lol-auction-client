@@ -580,10 +580,11 @@ function AuctionPanel(props: {
         <span className="position-tag">{auction.position}</span>
         <h2>{player.id}</h2>
         <p>主位置 {player.primaryPosition} · 次位置 {player.secondaryPositions.join(" / ")}</p>
-        {(player.rank || player.declaration) && (
+        {(player.rank || player.declaration || player.biography) && (
           <div className="player-details">
             {player.rank && <div><span>段位</span><strong>{player.rank}</strong></div>}
             {player.declaration && <div><span>竞选宣言</span><p>{player.declaration}</p></div>}
+            {player.biography && <div><span>履历介绍</span><p>{player.biography}</p></div>}
           </div>
         )}
         <div className="highest">

@@ -2,13 +2,14 @@ import ExcelJS from "exceljs";
 import type { PlayerDraft } from "@lol-auction/game-core";
 
 const aliases = {
-  id: ["id", "唯一id", "选手id"],
-  primary: ["primaryposition", "主位置"],
-  secondary1: ["secondaryposition1", "次位置1", "第一次位置"],
-  secondary2: ["secondaryposition2", "次位置2", "第二次位置"],
-  secondary3: ["secondaryposition3", "次位置3", "第三次位置"],
+  id: ["id", "唯一id", "选手id", "游戏id"],
+  primary: ["primaryposition", "主位置", "主选位置"],
+  secondary1: ["secondaryposition1", "次位置1", "次选位置1", "第一次位置"],
+  secondary2: ["secondaryposition2", "次位置2", "次选位置2", "第二次位置"],
+  secondary3: ["secondaryposition3", "次位置3", "次选位置3", "第三次位置"],
   rank: ["rank", "段位", "当前段位"],
   declaration: ["declaration", "参赛宣言", "竞选宣言", "宣言"],
+  biography: ["biography", "履历介绍", "过往履历介绍", "履历", "经历"],
 } as const;
 
 export class ExcelImportError extends Error {
@@ -39,6 +40,7 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
     secondary3: findColumn(headerMap, aliases.secondary3),
     rank: findColumn(headerMap, aliases.rank),
     declaration: findColumn(headerMap, aliases.declaration),
+    biography: findColumn(headerMap, aliases.biography),
   };
   if (!columns.id || !columns.primary || !columns.secondary1) {
     throw new ExcelImportError(
@@ -53,6 +55,7 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
     if (values.every((value) => !value)) continue;
     const rank = nullableText(cellText(row, columns.rank));
     const declaration = nullableText(cellText(row, columns.declaration));
+    const biography = nullableText(cellText(row, columns.biography));
     drafts.push({
       sourceRow: rowNumber,
       id: values[0] ?? "",
@@ -64,6 +67,7 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
       ].filter(Boolean),
       ...(rank ? { rank } : {}),
       ...(declaration ? { declaration } : {}),
+      ...(biography ? { biography } : {}),
     });
   }
   if (drafts.length === 0) throw new ExcelImportError("Excel 文件没有选手数据");
@@ -71,7 +75,11 @@ export async function readPlayerDrafts(buffer: Buffer): Promise<PlayerDraft[]> {
 }
 
 function normalizeHeader(value: string): string {
-  return value.trim().toLowerCase().replace(/[\s_-]/g, "");
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/[（(].*?[）)]/g, "")
+    .replace(/[\s_-]/g, "");
 }
 
 function findColumn(headers: Map<string, number>, names: readonly string[]): number | undefined {

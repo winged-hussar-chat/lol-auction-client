@@ -69,6 +69,7 @@ export function validatePlayerDrafts(
         secondaryPositions: secondary,
         ...(draft.rank?.trim() ? { rank: draft.rank.trim() } : {}),
         ...(draft.declaration?.trim() ? { declaration: draft.declaration.trim() } : {}),
+        ...(draft.biography?.trim() ? { biography: draft.biography.trim() } : {}),
         status: "AVAILABLE",
       });
     }
