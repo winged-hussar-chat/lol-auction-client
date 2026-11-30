@@ -1,0 +1,295 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>战队选人拍卖</title>
+<style>
+:root { color: #e9f1ff; background: #07101d; font-family: Inter, "Microsoft YaHei", system-ui, sans-serif; font-synthesis: none; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 320px; min-height: 100vh; background: radial-gradient(circle at 70% 0%, #132840 0, transparent 38%), #07101d; }
+button, input, select { font: inherit; }
+button, .file-button { border: 0; border-radius: 8px; background: #c99a3d; color: #101722; font-weight: 800; padding: 11px 16px; cursor: pointer; transition: .18s ease; }
+button:hover, .file-button:hover { background: #e0b557; transform: translateY(-1px); }
+button:disabled { opacity: .42; cursor: not-allowed; transform: none; }
+button.ghost { background: #15243a; color: #c8d3e3; }
+button.danger { background: #632d38; color: #ffdbe0; }
+input, select { width: 100%; margin-top: 7px; border: 1px solid #2b3c55; border-radius: 8px; background: #091424; color: #edf4ff; padding: 11px 12px; outline: none; }
+input:focus, select:focus { border-color: #c99a3d; box-shadow: 0 0 0 3px #c99a3d1f; }
+label { color: #99a8bb; font-size: 13px; }
+.entry-shell, .room-shell { width: min(1180px, calc(100% - 36px)); margin: 0 auto; padding: 70px 0; }
+.entry-shell { max-width: 940px; padding-top: 12vh; }
+.brand-mark { display: grid; place-items: center; width: 46px; height: 46px; border: 1px solid #c99a3d; color: #c99a3d; font-weight: 900; transform: rotate(45deg); margin-bottom: 32px; }
+.eyebrow { margin: 0 0 10px; color: #c99a3d; font-size: 11px; font-weight: 900; letter-spacing: .2em; }
+h1, h2, p { margin-top: 0; }
+.entry-shell h1 { margin-bottom: 16px; font-size: clamp(42px, 7vw, 76px); line-height: 1; }
+.intro { max-width: 650px; color: #9aabc1; font-size: 18px; line-height: 1.7; }
+.connection { display: flex; align-items: center; gap: 8px; color: #8ea0b8; font-size: 13px; }
+.connection.compact { border: 1px solid #33425a; border-radius: 999px; padding: 7px 11px; }
+.connection.connected { color: #7fdcb3; border-color: #245c48; }
+.dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; background: #9b5360; }
+.dot.online { background: #42d394; box-shadow: 0 0 11px #42d394; }
+.entry-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 18px; margin-top: 42px; }
+.panel { border: 1px solid #243650; border-radius: 14px; background: #0c1829e8; box-shadow: 0 20px 50px #02081240; }
+.entry-grid .panel { position: relative; display: grid; gap: 14px; padding: 28px; overflow: hidden; }
+.panel-number { position: absolute; right: 18px; top: 8px; color: #1b2c43; font-size: 72px; font-weight: 900; }
+.panel h2 { position: relative; margin-bottom: 0; font-size: 25px; }
+.topbar, .top-actions, .phase-strip, .admin-bar, .admin-actions, .section-title, .team-heading, .budgets, .bid-controls, .audit-heading { display: flex; align-items: center; }
+.topbar { justify-content: space-between; margin-bottom: 25px; }
+.topbar h1 { margin: 0; font-size: 38px; letter-spacing: .12em; }
+.top-actions { gap: 9px; }
+.role-pill { border-radius: 999px; background: #c99a3d; color: #111925; font-size: 12px; font-weight: 900; padding: 7px 11px; }
+.phase-strip { justify-content: space-between; border-top: 1px solid #283a53; border-bottom: 1px solid #283a53; margin-bottom: 22px; padding: 14px 2px; color: #8495aa; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
+.phase-strip strong { color: #edf3fc; font-size: 16px; }
+.admin-bar { justify-content: space-between; padding: 20px; margin-bottom: 18px; }
+.auction-layout { display: grid; grid-template-columns: .9fr 1.1fr; gap: 18px; margin-bottom: 26px; }
+.player-focus, .turn-panel, .free-pick { padding: 25px; }
+.player-focus { min-height: 330px; }
+.player-details { display: grid; gap: 12px; margin: 22px 0; padding: 15px; border: 1px solid #35465e; border-radius: 9px; background: #101e31; }
+.player-details div { display: grid; gap: 4px; }
+.player-details span { color: #8294aa; font-size: 11px; font-weight: 800; text-transform: uppercase; }
+.player-details strong { color: #ffd881; font-size: 18px; }
+.player-details p { margin: 0; line-height: 1.6; color: #d9e2ef; }
+.player-focus h2, .turn-panel h2 { margin: 20px 0 7px; font-size: 34px; }
+.position-tag { border: 1px solid #c99a3d; border-radius: 5px; color: #e5b95e; padding: 5px 8px; font-weight: 900; font-size: 12px; }
+.highest { border-top: 1px solid #243650; display: flex; align-items: end; justify-content: space-between; margin-top: 25px; padding-top: 18px; color: #91a0b3; }
+.highest strong { color: #f3c96d; font-size: 28px; }
+.turn-order { display: flex; flex-wrap: wrap; gap: 7px; margin: 18px 0; }
+.free-pick { margin-bottom: 24px; }
+.free-pick label { display: block; max-width: 180px; margin-bottom: 18px; }
+.section-title { justify-content: space-between; margin-bottom: 14px; }
+.section-title h2 { margin: 0; font-size: 28px; }
+.section-title > span { color: #7e90a7; }
+.teams-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+.team-card { border: 1px solid #223650; border-radius: 11px; background: #0a1626; padding: 17px; }
+.team-card.mine { border-color: #9c7633; box-shadow: inset 0 0 0 1px #9c763344; }
+.team-heading { justify-content: space-between; margin-bottom: 13px; }
+.budgets { justify-content: space-between; color: #caa95f; font-size: 12px; margin-bottom: 13px; }
+.roster { display: grid; gap: 6px; }
+.roster > div { display: flex; justify-content: space-between; border-top: 1px solid #1c2c42; padding-top: 6px; }
+.roster span { color: #6f829a; font-size: 11px; font-weight: 900; }
+.roster strong { font-size: 12px; }
+[hidden]{display:none!important}
+#login{margin-top:36px}.entry-grid .panel,.setup-panel,.record-panel{padding:24px}
+.login-form{display:grid;gap:16px}.login-form button{justify-self:start}
+label,.eyebrow,.position-tag,.budgets,.roster span,.roster strong{font-size:.875rem}
+label{display:block}.practice-entry{grid-column:1/-1}.practice-entry summary{cursor:pointer;color:#ffd881;font-weight:800}.practice-entry form{margin-top:16px}.practice-entry input{max-width:480px}.file-button[for="excel"]{display:inline-block}.file-button[for="excel"]:focus-within,#excel:focus-visible{outline:2px solid #ffd881}#excel{position:absolute;width:1px;height:1px;opacity:0;padding:0}.selected-file{margin:10px 0}p,dd,strong{overflow-wrap:anywhere}
+.topbar h1{font-size:clamp(25px,5vw,38px);letter-spacing:.02em}
+.top-actions{flex-wrap:wrap;justify-content:flex-end}
+.entry-shell .topbar h1{font-size:clamp(36px,7vw,76px)}
+.teams{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(250px,100%),1fr));gap:12px;margin:20px 0}
+.teams div{display:grid;grid-template-columns:25px minmax(0,1fr) 85px;align-items:center;gap:8px}
+.setup-panel p{margin:16px 0}.setup-panel > button{margin-top:12px}
+.error-banner:empty{display:none}.error-banner{margin-bottom:20px}
+.player-details{margin-bottom:0}.player-details span{font-size:.875rem}
+.round-meter{display:block;width:100%;height:10px;margin:20px 0 12px;accent-color:#c99a3d}
+.bid-controls{display:flex;flex-wrap:wrap;margin-top:24px}
+.roster > div{gap:10px;min-height:30px}.roster span{flex-shrink:0}
+.records-grid{display:grid;grid-template-columns:1.2fr 1fr;gap:18px;margin-top:24px}
+.record-list{max-height:320px;overflow:auto;margin-top:16px}
+.record-list .entry{border-top:1px solid #223650;padding:10px 0;display:flex;flex-wrap:wrap;gap:6px 14px;justify-content:space-between}
+.record-list span,.muted{color:#9aabc1}.phase-strip{gap:12px}
+@media(max-width:820px){.entry-grid,.auction-layout,.records-grid{grid-template-columns:1fr}.teams-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.room-shell,.entry-shell{padding-top:32px}.player-focus{min-height:0}}
+@media(max-width:470px){.teams-grid{grid-template-columns:1fr}.topbar{align-items:flex-start;gap:12px}.phase-strip{flex-wrap:wrap}}
+</style>
+<main id="shell" class="entry-shell">
+<header class="topbar"><h1>战队选人拍卖</h1><div class="top-actions"><span id="role" class="role-pill" hidden></span><button id="logout" class="ghost" hidden>退出</button></div></header>
+<section id="login" class="entry-grid" aria-label="登录入口">
+  <article class="panel"><h2>主持人</h2><form id="hostLogin" class="login-form"><label>主持人密码<input id="hostPassword" type="password" required autocomplete="current-password"></label><button>进入主持人后台</button></form></article>
+  <article class="panel"><h2>队长</h2><form id="captainLogin" class="login-form"><label>队长 ID<input id="captainId" required autocomplete="username"></label><button>进入竞拍</button></form></article>
+  <article class="panel practice-entry"><details id="practiceDetails"><summary>和 9 名人机练习</summary>
+    <form id="practiceSetup" class="login-form">
+      <label>练习队长 ID<input id="practiceId" placeholder="练习队长"></label>
+      <label>每队初始预算<input id="practiceBudget" type="number" min="0" step="1" value="16" required></label>
+      <label>导入练习名单<input id="practiceFile" type="file" accept=".xlsx,.xls" required></label>
+      <button>开始人机练习</button>
+    </form></details></article>
+</section>
+<div id="message" class="error-banner" role="status"></div><div id="view"></div></main>
+<script src="./workbook.js"></script><script>
+const $ = id => document.getElementById(id);
+const esc = x => String(x ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let auth, practice, screen = '', busy = false;
+const showError = error => { $('message').textContent = error?.message || ''; };
+async function api(path, body) {
+  const url = new URL('./'+path,location.href);
+  const request = {method:body===undefined?'GET':'POST',headers:{...auth,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+  if (practice) return practice.call(path,body,auth);
+  return responseData(await fetch(url,request));
+}
+async function responseData(response) {
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error);
+  return data;
+}
+async function readRows(file) {
+  if (!file) throw new Error('请先选择名单文件。');
+  if (file.size > 5*1024*1024) throw new Error('请选择 5 MB 以内的 Excel 文件。');
+  const book = XLSX.read(await file.arrayBuffer(),{type:'array'});
+  return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:false,defval:null});
+}
+function enter(s) {
+  $('shell').className = 'room-shell';
+  $('login').hidden = true;
+  $('logout').hidden = false;
+  $('role').hidden = false;
+  $('role').textContent = practice ? '人机练习' : s.admin ? '主持人' : s.teamLabel;
+  showError();
+  render(s);
+}
+$('practiceSetup').onsubmit = async event => {
+  event.preventDefault();
+  if (busy) return;
+  busy = true;
+  showError();
+  try {
+    const [{handler,botBid},rows] = await Promise.all([import('./practice.js'),readRows($('practiceFile').files[0])]);
+    let data = null, revision = 0;
+    const db = {
+      load:()=>({data,revision}),
+      save:(expected,next)=>{
+        if (expected !== revision) return false;
+        data = next;
+        revision++;
+        return true;
+      }
+    };
+    const handle = handler('','');
+    const call = async (path,body,credentials) => responseData(await handle(
+      new Request(new URL('./'+path,location.href),{
+        method:body===undefined?'GET':'POST',
+        headers:credentials,
+        body:body===undefined?undefined:JSON.stringify(body)
+      }),{HOST_PASSWORD:'practice-host'},db));
+    const id = $('practiceId').value.trim() || '练习队长';
+    const budget = Number($('practiceBudget').value);
+    const bots = Array.from({length:9},(_,i)=>id === '人机 '+(i+1)?'练习人机 '+(i+1):'人机 '+(i+1));
+    const host = {'x-host-password':'practice-host'};
+    await call('setup',{teams:[id,...bots].map(id=>({id,budget})),rows},host);
+    await call('start',{},host);
+    const captain = id => ({'x-captain':encodeURIComponent(id)});
+    const playBots = async round => {
+      for (;;) {
+        const s = JSON.parse(data);
+        if (s.phase !== 'live') return;
+        const human = s.teams[0];
+        if (human.roster.length < 4 && s.index + 1 !== round) return;
+        const player = s.players[s.index];
+        for (const team of s.teams.slice(1)) {
+          if (team.roster.length >= 4) continue;
+          const prices = s.results.filter(r=>r.winner===team.id).map(r=>r.price);
+          await call('bid',{round:s.index+1,price:botBid(player,team.balance,prices)},captain(team.id));
+        }
+      }
+    };
+    practice = {call,playBots};
+    auth = captain(id);
+    enter(await api('state'));
+  } catch(error) { practice = undefined; auth = undefined; showError(error); }
+  finally { busy = false; }
+};
+async function login(event, hosting) {
+  event.preventDefault();
+  if (busy) return;
+  busy = true;
+  const input = $(hosting ? 'hostPassword' : 'captainId');
+  const value = input.value.trim();
+  auth = hosting ? {'x-host-password':value} : {'x-captain':encodeURIComponent(value)};
+  try {
+    const s = await api('state');
+    input.value = '';
+    enter(s);
+  } catch(error) { auth = undefined; showError(error); }
+  finally { busy = false; }
+}
+$('hostLogin').onsubmit = event => login(event,true);
+$('captainLogin').onsubmit = event => login(event,false);
+$('logout').onclick = () => {
+  auth=undefined;
+  practice=undefined;
+  screen='';
+  $('view').replaceChildren();
+  $('shell').className='entry-shell';
+  $('login').hidden=false;
+  $('logout').hidden=true;
+  $('role').hidden=true;
+  showError();
+};
+function render(s) {
+  const key = JSON.stringify(s);
+  if (screen === key) return;
+  const draft = screen && JSON.parse(screen).round === s.round ? $('price')?.value : '';
+  const restoreFocus = document.activeElement === $('price');
+  screen = key;
+  if (s.admin && s.phase==='setup') {
+    $('view').innerHTML = `<section class="panel setup-panel"><h2>比赛设置</h2><form id="setup"><label for="excel" class="file-button">导入选手名单</label><input id="excel" type="file" accept=".xlsx,.xls" required><p class="selected-file" id="fileName">尚未选择 Excel 文件</p>
+    <p>读取 Excel 第一张工作表。评价和推荐费用可留空，推荐费用填写 1–7 的整数。</p>
+    <div class="teams">${Array.from({length:10},(_,i)=>`<div><span>${i+1}</span><input name="id" aria-label="队长 ${i+1} ID" placeholder="队长 ID" value="${esc(s.teams[i]?.id)}" required><input name="budget" aria-label="队长 ${i+1} 预算" type="number" min="0" step="1" placeholder="预算" value="${s.teams[i]?.balance ?? ''}" required></div>`).join('')}</div><button>保存名单和预算</button></form>
+    ${s.count?`<p>已保存 ${s.count} 名选手和 10 位队长</p><button id="start">开始拍卖</button>`:''}</section>`;
+    $('excel').onchange = () => { $('fileName').textContent = $('excel').files[0]?.name || '尚未选择 Excel 文件'; };
+    $('setup').onsubmit = e => {
+      e.preventDefault();
+      submit(async () => {
+        const form = new FormData(e.target);
+        const teams = form.getAll('id').map((id,i)=>({id,budget:Number(form.getAll('budget')[i])}));
+        await api('setup',{teams,rows:await readRows($('excel').files[0])});
+      });
+    };
+    if ($('start')) $('start').onclick = () => submit(()=>api('start',{}));
+    return;
+  }
+  const p = s.current;
+  const team = s.team;
+  const fields = p ? [['推荐主位置',p.main],['推荐次位置',p.secondary],['段位',p.rank],['评价',p.review],...p.extra.map(x=>[x.label,x.value])] : [];
+  const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':`第 ${s.round} / ${s.count} 轮`;
+  const teamName = id => practice && id?.startsWith('队伍 ')
+    ? id === '队伍 1' ? '我的队伍' : '人机 '+(Number(id.slice(3))-1)
+    : id;
+  const entries = (items, sold) => items.map(x =>
+    `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · ${x.price} 积分</span>`:''}</div>`
+  ).join('') || '<p>暂无</p>';
+  const bid = team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
+    ? s.submitted ? '<p>本轮已提交，等待其他队长。</p>'
+      : `<form id="bid" class="bid-controls">${team.balance?`<input id="price" type="number" min="1" max="${Math.min(7,team.balance)}" step="1" required aria-label="出价" placeholder="出价 1–${Math.min(7,team.balance)}"><button>提交出价</button>`:''}<button type="button" class="ghost" id="pass">本轮弃权</button></form>`
+    : '';
+  const roster = t => Array.from({length:4},(_,i)=>`<div><span>队员 ${i+1}</span><strong>${esc(t.roster[i] ?? '—')}</strong></div>`).join('');
+  $('view').innerHTML = `
+    ${s.admin?`<section class="panel setup-panel"><button disabled>导入选手名单</button><p>名单在开拍前导入。本场已${s.phase==='done'?'结束':'开始'}，名单已锁定。</p></section>`:''}
+    <section class="phase-strip"><span>当前阶段</span><strong>${status}${p?.group?' · '+esc(p.group):''}</strong></section>
+    ${p ? `<section class="auction-layout">
+      <article class="panel player-focus"><p class="eyebrow">当前选手</p><span class="position-tag">${esc(p.rank)}</span><h2>${esc(p.id)}</h2>
+      <div class="player-details">${fields.filter(([k,v])=>k!=='段位'&&v!=='').map(([k,v])=>`<div><span>${esc(k)}</span><p>${esc(v)}</p></div>`).join('')}</div></article>
+      <article class="panel turn-panel"><p class="eyebrow">本轮竞拍</p><h2>${s.received} / ${s.expected} 已提交</h2>
+      <progress class="round-meter" value="${s.received}" max="${s.expected}" aria-label="提交进度"></progress>
+      ${team?`<p>剩余 ${team.balance} 积分 · 已选 ${team.roster.length}/4</p>`:''}${bid}</article>
+    </section>` : ''}
+    ${s.teams.length?`<section class="teams-section"><div class="section-title"><h2>实时队伍阵容</h2></div><div class="teams-grid">
+    ${s.teams.map(t=>`<article class="team-card ${t.id===s.teamLabel?'mine':''}"><div class="team-heading"><strong>${esc(teamName(t.id))}</strong></div>
+    <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.admin||t.id===s.teamLabel?`<span>余 ${s.admin?t.balance:team.balance} 积分</span>`:''}</div>
+    <div class="roster">${roster(t)}</div></article>`).join('')}</div></section>`:''}
+    <div class="records-grid"><section class="panel record-panel"><h2>成交记录</h2><div class="record-list">${entries(s.results.filter(x=>x.winner!==null),true)}</div></section>
+    <section class="panel record-panel"><h2>替补名单</h2><div class="record-list">${entries([...s.reserves.map(player=>({player})),...(s.phase==='done'?s.results.filter(x=>x.winner===null):[])],false)}</div></section></div>`;
+  if ($('price') && draft) $('price').value = draft;
+  if ($('price') && restoreFocus) $('price').focus();
+  const submitBid = price => submit(async () => {
+    await api('bid',{round:s.round,price});
+    if (practice) await practice.playBots(s.round);
+  });
+  if ($('bid')) {
+    $('bid').onsubmit = e => { e.preventDefault(); submitBid(Number($('price').value)); };
+    $('pass').onclick = () => submitBid(null);
+  }
+}
+async function submit(action) {
+  if (busy) return;
+  busy = true;
+  document.querySelectorAll('#view button').forEach(b=>b.disabled=true);
+  showError();
+  try { await action(); render(await api('state')); } catch(error) { showError(error); }
+  finally { busy=false; document.querySelectorAll('#view button').forEach(b=>b.disabled=false); }
+}
+setInterval(async ()=>{
+  if (!auth || !$('login').hidden || busy) return;
+  const current = auth;
+  try {
+    const state = await api('state');
+    if (current!==auth || busy) return;
+    render(state);
+  } catch(error) { if (current===auth) showError(error); }
+},2000);
+</script></html>

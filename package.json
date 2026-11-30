@@ -1,0 +1,21 @@
+{
+  "name": "s8-draft-auction",
+  "version": "1.0.0",
+  "description": "",
+  "main": "index.js",
+  "scripts": {
+    "test": "node tests/auction.mjs && node tests/practice.mjs",
+    "build": "node build.mjs",
+    "start": "node server.mjs"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "xlsx": "file:vendor/xlsx-0.20.3.tgz"
+  },
+  "engines": {
+    "node": ">=24 <25"
+  }
+}
