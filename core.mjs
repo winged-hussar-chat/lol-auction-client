@@ -87,6 +87,7 @@ export function change(s, action, body, teamId) {
     team.roster.push(player.id);
   }
   s.results.push({player,winner:winner?.id ?? null,price:winner?.price ?? null});
+  s.previousRound = {number:s.index+1, order:s.order.slice()};
   s.index++;
   openRound(s);
 }
@@ -106,6 +107,7 @@ export function handler(ui, workbook, moduleSource) {
   return async (req, env, db) => {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/draft/')) url.pathname = url.pathname.slice(6);
+    else if (url.pathname.startsWith('/s8/')) url.pathname = url.pathname.slice(3);
     if (req.method === 'GET' && url.pathname === '/') return new Response(ui,{headers:{'Content-Type':'text/html; charset=utf-8'}});
     if (req.method === 'GET' && url.pathname === '/workbook.js') return new Response(workbook,{headers:{'Content-Type':'text/javascript; charset=utf-8'}});
     if (req.method === 'GET' && url.pathname === '/practice.js' && moduleSource) return new Response(moduleSource,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'}});
@@ -126,9 +128,21 @@ export function handler(ui, workbook, moduleSource) {
       if (action === 'state') {
         const label = key => '队伍 ' + (s.teams.findIndex(t => t.id === key) + 1);
         const teams = admin ? s.teams : s.teams.map(t => ({id:label(t.id),roster:t.roster}));
-        const results = admin ? s.results : s.results.map(r => ({...r,winner:r.winner === null ? null : label(r.winner)}));
+        const visibleId = admin ? key => key : label;
+        // Walk purchases backwards from today's balance to recover the balance after each sale.
+        const balances = new Map(s.teams.map(t => [t.id,t.balance]));
+        const results = s.results.map(r => ({...r}));
+        for (let i = results.length-1; i >= 0; i--) {
+          const r = results[i];
+          if (r.winner === null) continue;
+          r.balanceAfter = balances.get(r.winner);
+          balances.set(r.winner,r.balanceAfter + r.price);
+          r.winner = visibleId(r.winner);
+        }
+        const previous = s.previousRound;
         return reply({
         admin, phase:s.phase, count:s.players.length, round:s.index+1,
+        previousRound:previous ? {number:previous.number, order:previous.order.map(visibleId)} : null,
         current:s.phase === 'live' ? s.players[s.index] : null,
         teams, team, teamLabel:team ? label(team.id) : null, results, reserves:s.reserves ?? [],
         submitted:s.bids.some(b => b.id === id), received:s.bids.length, expected:s.order.length

@@ -36,6 +36,8 @@ h1, h2, p { margin-top: 0; }
 .role-pill { border-radius: 999px; background: #c99a3d; color: #111925; font-size: 12px; font-weight: 900; padding: 7px 11px; }
 .phase-strip { justify-content: space-between; border-top: 1px solid #283a53; border-bottom: 1px solid #283a53; margin-bottom: 22px; padding: 14px 2px; color: #8495aa; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
 .phase-strip strong { color: #edf3fc; font-size: 16px; }
+.phase-strip{flex-wrap:wrap}.previous-order{flex-basis:100%;line-height:1.7;letter-spacing:normal}.previous-order b{color:#dbe6f5;font-weight:600;white-space:nowrap}
+.member-sale{display:flex;align-items:baseline;gap:8px;text-align:right;min-width:0}.member-sale small{color:#caa95f;font-size:.875rem;font-variant-numeric:tabular-nums}
 .admin-bar { justify-content: space-between; padding: 20px; margin-bottom: 18px; }
 .auction-layout { display: grid; grid-template-columns: .9fr 1.1fr; gap: 18px; margin-bottom: 26px; }
 .player-focus, .turn-panel, .free-pick { padding: 25px; }
@@ -94,8 +96,7 @@ label{display:block}.practice-entry{grid-column:1/-1}.practice-entry summary{cur
   <article class="panel"><h2>队长</h2><form id="captainLogin" class="login-form"><label>队长 ID<input id="captainId" required autocomplete="username"></label><button>进入竞拍</button></form></article>
   <article class="panel practice-entry"><details id="practiceDetails"><summary>和 9 名人机练习</summary>
     <form id="practiceSetup" class="login-form">
-      <label>练习队长 ID<input id="practiceId" placeholder="练习队长"></label>
-      <label>每队初始预算<input id="practiceBudget" type="number" min="0" step="1" value="16" required></label>
+      <p>你和 9 名人机每队各有 15 费。导入选手名单即可开始。</p>
       <label>导入练习名单<input id="practiceFile" type="file" accept=".xlsx,.xls" required></label>
       <button>开始人机练习</button>
     </form></details></article>
@@ -151,16 +152,15 @@ $('practiceSetup').onsubmit = async event => {
     };
     const handle = handler('','');
     const call = async (path,body,credentials) => responseData(await handle(
-      new Request(new URL('./'+path,location.href),{
+      new Request(new URL('/'+path,location.href),{
         method:body===undefined?'GET':'POST',
         headers:credentials,
         body:body===undefined?undefined:JSON.stringify(body)
       }),{HOST_PASSWORD:'practice-host'},db));
-    const id = $('practiceId').value.trim() || '练习队长';
-    const budget = Number($('practiceBudget').value);
-    const bots = Array.from({length:9},(_,i)=>id === '人机 '+(i+1)?'练习人机 '+(i+1):'人机 '+(i+1));
+    const id = '练习队长';
+    const bots = Array.from({length:9},(_,i)=>'人机 '+(i+1));
     const host = {'x-host-password':'practice-host'};
-    await call('setup',{teams:[id,...bots].map(id=>({id,budget})),rows},host);
+    await call('setup',{teams:[id,...bots].map(id=>({id,budget:15})),rows},host);
     await call('start',{},host);
     const captain = id => ({'x-captain':encodeURIComponent(id)});
     const playBots = async round => {
@@ -219,7 +219,7 @@ function render(s) {
   if (s.admin && s.phase==='setup') {
     $('view').innerHTML = `<section class="panel setup-panel"><h2>比赛设置</h2><form id="setup"><label for="excel" class="file-button">导入选手名单</label><input id="excel" type="file" accept=".xlsx,.xls" required><p class="selected-file" id="fileName">尚未选择 Excel 文件</p>
     <p>读取 Excel 第一张工作表。评价和推荐费用可留空，推荐费用填写 1–7 的整数。</p>
-    <div class="teams">${Array.from({length:10},(_,i)=>`<div><span>${i+1}</span><input name="id" aria-label="队长 ${i+1} ID" placeholder="队长 ID" value="${esc(s.teams[i]?.id)}" required><input name="budget" aria-label="队长 ${i+1} 预算" type="number" min="0" step="1" placeholder="预算" value="${s.teams[i]?.balance ?? ''}" required></div>`).join('')}</div><button>保存名单和预算</button></form>
+    <div class="teams">${Array.from({length:10},(_,i)=>`<div><span>${i+1}</span><input name="id" aria-label="队长 ${i+1} ID" placeholder="队长 ID" value="${esc(s.teams[i]?.id)}" required><input name="budget" aria-label="队长 ${i+1} 预算" type="number" min="0" step="1" placeholder="预算" value="${s.teams[i]?.balance ?? 15}" required></div>`).join('')}</div><button>保存名单和预算</button></form>
     ${s.count?`<p>已保存 ${s.count} 名选手和 10 位队长</p><button id="start">开始拍卖</button>`:''}</section>`;
     $('excel').onchange = () => { $('fileName').textContent = $('excel').files[0]?.name || '尚未选择 Excel 文件'; };
     $('setup').onsubmit = e => {
@@ -235,32 +235,45 @@ function render(s) {
   }
   const p = s.current;
   const team = s.team;
-  const fields = p ? [['推荐主位置',p.main],['推荐次位置',p.secondary],['段位',p.rank],['评价',p.review],...p.extra.map(x=>[x.label,x.value])] : [];
+  const fields = p ? [['推荐主位置',p.main],['推荐次位置',p.secondary],...p.extra.map(x=>[x.label,x.value])] : [];
+  if (p) {
+    const declaration = fields.findIndex(([label])=>label==='参赛宣言');
+    const position = declaration >= 0 ? declaration+1 : Math.max(2,fields.findIndex(([label])=>label==='次选位置2')+1);
+    const review = String(p.review ?? '');
+    fields.splice(position,0,['评价',review.trim() ? review : '暂无评价']);
+  }
   const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':`第 ${s.round} / ${s.count} 轮`;
   const teamName = id => practice && id?.startsWith('队伍 ')
     ? id === '队伍 1' ? '我的队伍' : '人机 '+(Number(id.slice(3))-1)
     : id;
   const entries = (items, sold) => items.map(x =>
-    `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · ${x.price} 积分</span>`:''}</div>`
+    `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · 成交金额 ${x.price}</span>`:''}</div>`
   ).join('') || '<p>暂无</p>';
   const bid = team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
     ? s.submitted ? '<p>本轮已提交，等待其他队长。</p>'
       : `<form id="bid" class="bid-controls">${team.balance?`<input id="price" type="number" min="1" max="${Math.min(7,team.balance)}" step="1" required aria-label="出价" placeholder="出价 1–${Math.min(7,team.balance)}"><button>提交出价</button>`:''}<button type="button" class="ghost" id="pass">本轮弃权</button></form>`
     : '';
-  const roster = t => Array.from({length:4},(_,i)=>`<div><span>队员 ${i+1}</span><strong>${esc(t.roster[i] ?? '—')}</strong></div>`).join('');
+  const sales = new Map(s.results.filter(r=>r.winner!==null).map(r=>[r.player.id,r]));
+  const roster = t => Array.from({length:4},(_,i)=>{
+    const member = t.roster[i];
+    const sale = sales.get(member);
+    return `<div><span>队员 ${i+1}</span><div class="member-sale"><strong>${esc(member ?? '—')}</strong>${sale ? `<small title="成交金额" aria-label="成交金额 ${sale.price}">${sale.price}</small>` : ''}</div></div>`;
+  }).join('');
+  const previous = s.previousRound;
+  const order = previous ? `<div class="previous-order">第 ${previous.number} 轮同价优先顺序　${previous.order.map(id=>`<b>${esc(teamName(id))}</b>`).join(' → ')}</div>` : '';
   $('view').innerHTML = `
     ${s.admin?`<section class="panel setup-panel"><button disabled>导入选手名单</button><p>名单在开拍前导入。本场已${s.phase==='done'?'结束':'开始'}，名单已锁定。</p></section>`:''}
-    <section class="phase-strip"><span>当前阶段</span><strong>${status}${p?.group?' · '+esc(p.group):''}</strong></section>
+    <section class="phase-strip"><span>当前阶段</span><strong>${status}${p?.group?' · '+esc(p.group):''}</strong>${order}</section>
     ${p ? `<section class="auction-layout">
       <article class="panel player-focus"><p class="eyebrow">当前选手</p><span class="position-tag">${esc(p.rank)}</span><h2>${esc(p.id)}</h2>
       <div class="player-details">${fields.filter(([k,v])=>k!=='段位'&&v!=='').map(([k,v])=>`<div><span>${esc(k)}</span><p>${esc(v)}</p></div>`).join('')}</div></article>
       <article class="panel turn-panel"><p class="eyebrow">本轮竞拍</p><h2>${s.received} / ${s.expected} 已提交</h2>
       <progress class="round-meter" value="${s.received}" max="${s.expected}" aria-label="提交进度"></progress>
-      ${team?`<p>剩余 ${team.balance} 积分 · 已选 ${team.roster.length}/4</p>`:''}${bid}</article>
+      ${team?`<p>剩余金额 ${team.balance} · 已选 ${team.roster.length}/4</p>`:''}${bid}</article>
     </section>` : ''}
     ${s.teams.length?`<section class="teams-section"><div class="section-title"><h2>实时队伍阵容</h2></div><div class="teams-grid">
     ${s.teams.map(t=>`<article class="team-card ${t.id===s.teamLabel?'mine':''}"><div class="team-heading"><strong>${esc(teamName(t.id))}</strong></div>
-    <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.admin||t.id===s.teamLabel?`<span>余 ${s.admin?t.balance:team.balance} 积分</span>`:''}</div>
+    <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.admin||t.id===s.teamLabel?`<span>剩余金额 ${s.admin?t.balance:team.balance}</span>`:''}</div>
     <div class="roster">${roster(t)}</div></article>`).join('')}</div></section>`:''}
     <div class="records-grid"><section class="panel record-panel"><h2>成交记录</h2><div class="record-list">${entries(s.results.filter(x=>x.winner!==null),true)}</div></section>
     <section class="panel record-panel"><h2>替补名单</h2><div class="record-list">${entries([...s.reserves.map(player=>({player})),...(s.phase==='done'?s.results.filter(x=>x.winner===null):[])],false)}</div></section></div>`;
