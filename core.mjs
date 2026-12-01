@@ -18,6 +18,12 @@ function openRound(s) {
   s.phase = 'live';
 }
 
+function bidLimit(balance, members) {
+  if (members >= 4) return 0;
+  const reserve = 4 - members - 1;
+  return Math.max(0, Math.min(7, balance - reserve));
+}
+
 export function change(s, action, body, teamId) {
   if (action === 'setup') {
     if (s.phase !== 'setup') fail('比赛已经开始。');
@@ -77,6 +83,10 @@ export function change(s, action, body, teamId) {
   if (s.bids.some(b => b.id === teamId)) fail('本轮已经提交。');
   const price = body.price;
   if (price !== null && (!Number.isInteger(price) || price < 1 || price > 7 || price > team.balance)) fail('请输入 1 至 7 的整数，且不得超过余额。');
+  const limit = bidLimit(team.balance,team.roster.length);
+  if (price !== null && price > limit) {
+    fail('每个后续空位需预留 1 元，本轮最多可出 ' + limit + ' 元。');
+  }
   s.bids.push({id:teamId,price});
   if (s.bids.length !== s.order.length) return;
   const winner = s.order.map(id => s.bids.find(b => b.id === id)).filter(b => b.price !== null).sort((a,b) => b.price-a.price)[0];
@@ -93,7 +103,7 @@ export function change(s, action, body, teamId) {
 }
 
 export function botBid(player, balance, previousPrices, random = Math.random) {
-  const cap = Math.min(7, balance);
+  const cap = bidLimit(balance,previousPrices.length);
   if (cap < 1) return null;
   const base = player.recommendedFee ?? 4;
   const average = previousPrices.length ? previousPrices.reduce((a,b) => a+b,0)/previousPrices.length : null;
@@ -108,7 +118,12 @@ export function handler(ui, workbook, moduleSource) {
     const url = new URL(req.url);
     if (url.pathname.startsWith('/draft/')) url.pathname = url.pathname.slice(6);
     else if (url.pathname.startsWith('/s8/')) url.pathname = url.pathname.slice(3);
-    if (req.method === 'GET' && url.pathname === '/') return new Response(ui,{headers:{'Content-Type':'text/html; charset=utf-8'}});
+    if (req.method === 'GET' && url.pathname === '/practice-roster') {
+      const roster = await db.practiceRoster();
+      const headers = {'Cache-Control':'no-store','Content-Type':'application/json; charset=utf-8'};
+      return roster ? new Response(roster.rows_json,{headers}) : Response.json({error:'服务器尚未导入练习名单。'},{status:503,headers});
+    }
+    if (req.method === 'GET' && url.pathname === '/') return new Response(ui,{headers:{'Content-Type':'text/html; charset=utf-8','Cache-Control':'no-cache'}});
     if (req.method === 'GET' && url.pathname === '/workbook.js') return new Response(workbook,{headers:{'Content-Type':'text/javascript; charset=utf-8'}});
     if (req.method === 'GET' && url.pathname === '/practice.js' && moduleSource) return new Response(moduleSource,{headers:{'Content-Type':'text/javascript; charset=utf-8','Cache-Control':'no-cache'}});
     if (!['/state','/setup','/start','/bid'].includes(url.pathname)) return new Response(null,{status:404});
@@ -142,6 +157,7 @@ export function handler(ui, workbook, moduleSource) {
         const previous = s.previousRound;
         return reply({
         admin, phase:s.phase, count:s.players.length, round:s.index+1,
+        maxBid:team ? bidLimit(team.balance,team.roster.length) : null,
         previousRound:previous ? {number:previous.number, order:previous.order.map(visibleId)} : null,
         current:s.phase === 'live' ? s.players[s.index] : null,
         teams, team, teamLabel:team ? label(team.id) : null, results, reserves:s.reserves ?? [],

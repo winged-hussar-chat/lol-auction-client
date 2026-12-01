@@ -94,15 +94,15 @@ label{display:block}.practice-entry{grid-column:1/-1}.practice-entry summary{cur
 <section id="login" class="entry-grid" aria-label="登录入口">
   <article class="panel"><h2>主持人</h2><form id="hostLogin" class="login-form"><label>主持人密码<input id="hostPassword" type="password" required autocomplete="current-password"></label><button>进入主持人后台</button></form></article>
   <article class="panel"><h2>队长</h2><form id="captainLogin" class="login-form"><label>队长 ID<input id="captainId" required autocomplete="username"></label><button>进入竞拍</button></form></article>
-  <article class="panel practice-entry"><details id="practiceDetails"><summary>和 9 名人机练习</summary>
+  <article class="panel practice-entry"><h2>和 9 名人机练习</h2>
     <form id="practiceSetup" class="login-form">
-      <p>你和 9 名人机每队各有 15 费。导入选手名单即可开始。</p>
-      <label>导入练习名单<input id="practiceFile" type="file" accept=".xlsx,.xls" required></label>
-      <button>开始人机练习</button>
-    </form></details></article>
+      <p>使用僵尸杯 S8 练习名单，你和 9 名人机每队各有 15 费。</p>
+      <div id="practiceStatus" role="status">正在准备练习入口…</div>
+      <button id="practiceStart" disabled>开始人机练习</button>
+    </form></article>
 </section>
 <div id="message" class="error-banner" role="status"></div><div id="view"></div></main>
-<script src="./workbook.js"></script><script>
+<script>
 const $ = id => document.getElementById(id);
 const esc = x => String(x ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let auth, practice, screen = '', busy = false;
@@ -118,11 +118,42 @@ async function responseData(response) {
   if (!response.ok) throw new Error(data.error);
   return data;
 }
+let workbookLoad;
+function loadWorkbook() {
+  if (globalThis.XLSX) return Promise.resolve(globalThis.XLSX);
+  if (!workbookLoad) workbookLoad = new Promise((resolve,reject)=>{
+    const script = document.createElement('script');
+    const failed = () => {
+      clearTimeout(timer);
+      script.onload = script.onerror = null;
+      workbookLoad = undefined;
+      script.remove();
+      reject(new Error('Excel 组件加载失败，请检查网络后重试。'));
+    };
+    script.src = './workbook.js';
+    const timer = setTimeout(failed,45000);
+    script.onload = () => {
+      clearTimeout(timer);
+      if (globalThis.XLSX) resolve(globalThis.XLSX);
+      else failed();
+    };
+    script.onerror = failed;
+    document.head.append(script);
+  });
+  return workbookLoad;
+}
 async function readRows(file) {
   if (!file) throw new Error('请先选择名单文件。');
   if (file.size > 5*1024*1024) throw new Error('请选择 5 MB 以内的 Excel 文件。');
-  const book = XLSX.read(await file.arrayBuffer(),{type:'array'});
-  return XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:false,defval:null});
+  const bytesPromise = typeof file.arrayBuffer === 'function' ? file.arrayBuffer() : new Promise((resolve,reject)=>{
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(new Error('无法读取所选文件，请重新选择。'));
+    reader.readAsArrayBuffer(file);
+  });
+  const [xlsx,bytes] = await Promise.all([loadWorkbook(),bytesPromise]);
+  const book = xlsx.read(bytes,{type:'array'});
+  return xlsx.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:false,defval:null});
 }
 function enter(s) {
   $('shell').className = 'room-shell';
@@ -133,13 +164,21 @@ function enter(s) {
   showError();
   render(s);
 }
-$('practiceSetup').onsubmit = async event => {
-  event.preventDefault();
+async function startPractice() {
   if (busy) return;
   busy = true;
+  const button = $('practiceStart');
+  const status = $('practiceStatus');
+  button.disabled = true;
+  button.textContent = '正在加载练习名单…';
+  status.textContent = '正在读取名单并加载练习组件，请稍候。';
   showError();
+  let timeout;
   try {
-    const [{handler,botBid},rows] = await Promise.all([import('./practice.js'),readRows($('practiceFile').files[0])]);
+    const [{handler,botBid},rows] = await Promise.race([
+      Promise.all([import('./practice.js'),fetch('./practice-roster').then(responseData)]),
+      new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('练习加载超时，请点击重试。')),50000);})
+    ]);
     let data = null, revision = 0;
     const db = {
       load:()=>({data,revision}),
@@ -180,9 +219,25 @@ $('practiceSetup').onsubmit = async event => {
     practice = {call,playBots};
     auth = captain(id);
     enter(await api('state'));
-  } catch(error) { practice = undefined; auth = undefined; showError(error); }
-  finally { busy = false; }
+    status.textContent = '';
+  } catch(error) {
+    practice = undefined;
+    auth = undefined;
+    status.textContent = error.message || '练习未能启动，请重试。';
+  }
+  finally {
+    clearTimeout(timeout);
+    busy = false;
+    button.disabled = false;
+    button.textContent = practice ? '开始人机练习' : '重试人机练习';
+  }
+}
+$('practiceSetup').onsubmit = event => {
+  event.preventDefault();
+  return startPractice();
 };
+$('practiceStatus').textContent = '';
+$('practiceStart').disabled = false;
 async function login(event, hosting) {
   event.preventDefault();
   if (busy) return;
@@ -251,7 +306,7 @@ function render(s) {
   ).join('') || '<p>暂无</p>';
   const bid = team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
     ? s.submitted ? '<p>本轮已提交，等待其他队长。</p>'
-      : `<form id="bid" class="bid-controls">${team.balance?`<input id="price" type="number" min="1" max="${Math.min(7,team.balance)}" step="1" required aria-label="出价" placeholder="出价 1–${Math.min(7,team.balance)}"><button>提交出价</button>`:''}<button type="button" class="ghost" id="pass">本轮弃权</button></form>`
+      : `<p>本轮最高可出 ${s.maxBid} 元 · 每个后续空位预留 1 元</p><form id="bid" class="bid-controls">${s.maxBid>0?`<input id="price" type="number" min="1" max="${s.maxBid}" step="1" required aria-label="出价" placeholder="出价 1–${s.maxBid}"><button>提交出价</button>`:''}<button type="button" class="ghost" id="pass">本轮弃权</button></form>`
     : '';
   const sales = new Map(s.results.filter(r=>r.winner!==null).map(r=>[r.player.id,r]));
   const roster = t => Array.from({length:4},(_,i)=>{
