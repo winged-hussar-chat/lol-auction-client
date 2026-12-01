@@ -297,12 +297,15 @@ function render(s) {
     const review = String(p.review ?? '');
     fields.splice(position,0,['评价',review.trim() ? review : '暂无评价']);
   }
-  const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':`第 ${s.round} / ${s.count} 轮`;
+  const makeup = s.round > s.regularCount;
+  const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':makeup
+    ? `补拍 · 第 ${s.round-s.regularCount} / ${s.count-s.regularCount} 轮`
+    : `常规拍卖 · 第 ${s.round} / ${s.count} 轮`;
   const teamName = id => practice && id?.startsWith('队伍 ')
     ? id === '队伍 1' ? '我的队伍' : '人机 '+(Number(id.slice(3))-1)
     : id;
   const entries = (items, sold) => items.map(x =>
-    `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · 成交金额 ${x.price}</span>`:''}</div>`
+    `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · ${x.method==='random'?'随机补员（免费）':(x.method==='makeup'?'补拍成交 ':'成交金额 ')+x.price}</span>`:''}</div>`
   ).join('') || '<p>暂无</p>';
   const bid = team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
     ? s.submitted ? '<p>本轮已提交，等待其他队长。</p>'
@@ -312,7 +315,8 @@ function render(s) {
   const roster = t => Array.from({length:4},(_,i)=>{
     const member = t.roster[i];
     const sale = sales.get(member);
-    return `<div><span>队员 ${i+1}</span><div class="member-sale"><strong>${esc(member ?? '—')}</strong>${sale ? `<small title="成交金额" aria-label="成交金额 ${sale.price}">${sale.price}</small>` : ''}</div></div>`;
+    const price = sale?.method==='random' ? '<small>随机补员</small>' : sale ? `<small title="成交金额" aria-label="成交金额 ${sale.price}">${sale.price}</small>` : '';
+    return `<div><span>队员 ${i+1}</span><div class="member-sale"><strong>${esc(member ?? '—')}</strong>${price}</div></div>`;
   }).join('');
   const previous = s.previousRound;
   const order = previous ? `<div class="previous-order">第 ${previous.number} 轮同价优先顺序　${previous.order.map(id=>`<b>${esc(teamName(id))}</b>`).join(' → ')}</div>` : '';
@@ -331,7 +335,7 @@ function render(s) {
     <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.admin||t.id===s.teamLabel?`<span>剩余金额 ${s.admin?t.balance:team.balance}</span>`:''}</div>
     <div class="roster">${roster(t)}</div></article>`).join('')}</div></section>`:''}
     <div class="records-grid"><section class="panel record-panel"><h2>成交记录</h2><div class="record-list">${entries(s.results.filter(x=>x.winner!==null),true)}</div></section>
-    <section class="panel record-panel"><h2>替补名单</h2><div class="record-list">${entries([...s.reserves.map(player=>({player})),...(s.phase==='done'?s.results.filter(x=>x.winner===null):[])],false)}</div></section></div>`;
+    <section class="panel record-panel"><h2>替补名单</h2><div class="record-list">${entries([...s.reserves.map(player=>({player})),...(s.phase==='done'&&!s.finalReserves?s.results.filter(x=>x.winner===null):[])],false)}</div></section></div>`;
   if ($('price') && draft) $('price').value = draft;
   if ($('price') && restoreFocus) $('price').focus();
   const submitBid = price => submit(async () => {

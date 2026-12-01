@@ -3,18 +3,42 @@ const fail = message => { throw new Error(message); };
 const validText = x => typeof x === 'string' && x.trim() !== '';
 const initial = {phase:'setup', players:[], teams:[], results:[], bids:[], order:[], index:0};
 
+function shuffle(list) {
+  for (let i = list.length - 1; i > 0; i--) {
+    const j = Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * (i + 1));
+    [list[i], list[j]] = [list[j], list[i]];
+  }
+  return list;
+}
+
 function openRound(s) {
   s.bids = [];
   s.order = s.teams.filter(t => t.roster.length < 4).map(t => t.id);
   if (!s.order.length || s.index >= s.players.length) {
-    for (; s.index < s.players.length; s.index++) s.results.push({player:s.players[s.index], winner:null, price:null});
-    s.phase = 'done';
-    return;
+    const taken = new Set(s.teams.flatMap(t => t.roster));
+    const remaining = s.players.slice(0,s.regularCount ?? s.players.length).filter(p=>!taken.has(p.id));
+    if (s.order.length && remaining.length && s.regularCount == null) {
+      s.regularCount = s.players.length;
+      s.players = s.players.concat(remaining);
+    } else {
+      if (s.order.length) {
+        const slots = shuffle(s.teams.flatMap(team=>Array(4-team.roster.length).fill(team)));
+        shuffle(remaining);
+        for (const team of slots) {
+          const player = remaining.pop();
+          if (!player) break;
+          team.roster.push(player.id);
+          s.results.push({player,winner:team.id,price:0,method:'random'});
+        }
+      }
+      s.reserves = [...(s.reserves ?? []),...remaining];
+      s.finalReserves = true;
+      s.order = [];
+      s.phase = 'done';
+      return;
+    }
   }
-  for (let i = s.order.length - 1; i > 0; i--) {
-    const j = Math.floor(crypto.getRandomValues(new Uint32Array(1))[0] / 4294967296 * (i + 1));
-    [s.order[i], s.order[j]] = [s.order[j], s.order[i]];
-  }
+  shuffle(s.order);
   s.phase = 'live';
 }
 
@@ -75,6 +99,7 @@ export function change(s, action, body, teamId) {
   }
   if (action === 'start') {
     if (s.phase !== 'setup' || !s.players.length) fail('请先保存名单和预算。');
+    if (s.players.length < 4*s.teams.length) fail('十支队伍需要至少 40 名参拍选手，单列替补不计入。');
     openRound(s);
     return;
   }
@@ -96,7 +121,7 @@ export function change(s, action, body, teamId) {
     team.balance -= winner.price;
     team.roster.push(player.id);
   }
-  s.results.push({player,winner:winner?.id ?? null,price:winner?.price ?? null});
+  s.results.push({player,winner:winner?.id ?? null,price:winner?.price ?? null,method:s.regularCount == null ? 'auction' : 'makeup'});
   s.previousRound = {number:s.index+1, order:s.order.slice()};
   s.index++;
   openRound(s);
@@ -157,6 +182,8 @@ export function handler(ui, workbook, moduleSource) {
         const previous = s.previousRound;
         return reply({
         admin, phase:s.phase, count:s.players.length, round:s.index+1,
+        regularCount:s.regularCount ?? s.players.length,
+        finalReserves:!!s.finalReserves,
         maxBid:team ? bidLimit(team.balance,team.roster.length) : null,
         previousRound:previous ? {number:previous.number, order:previous.order.map(visibleId)} : null,
         current:s.phase === 'live' ? s.players[s.index] : null,

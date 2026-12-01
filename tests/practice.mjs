@@ -49,7 +49,7 @@ for (const [value,expected] of [['可填写任意评价','可填写任意评价'
  assert(nodes.get('view').innerHTML.includes('<span>参赛宣言</span><p>上场吧</p></div><div><span>评价</span><p>'+expected+'</p>'));
 }
 let count=0;
-while(s.phase==='live'&&count++<42){
+while(s.phase==='live'&&count++<84){
  await run("api('bid',{round:JSON.parse(screen).round,price:null}).then(()=>practice.playBots(JSON.parse(screen).round)).then(()=>api('state')).then(render)");
  s=await run("api('state')");
  const hostState=await run("practice.call('state',undefined,{'x-host-password':'practice-host'})");
@@ -57,8 +57,10 @@ while(s.phase==='live'&&count++<42){
 }
 assert.equal(s.phase,'done');
 assert(s.results.some(r=>r.winner!==null));
-assert.equal(s.results.length,42);
-assert.match(nodes.get('view').innerHTML,/第 42 轮同价优先顺序/);
+assert(s.teams.every(t=>t.roster.length===4));
+assert.equal(s.reserves.length,6);
+assert.match(nodes.get('view').innerHTML,/随机补员/);
+assert.match(nodes.get('view').innerHTML,/轮同价优先顺序/);
 assert.match(nodes.get('view').innerHTML,/<\/strong><small title="成交金额" aria-label="成交金额 (\d+)">\1<\/small>/);
 assert(!nodes.get('view').innerHTML.includes('成交后余额'));
 const highBid = (balance,prices)=>core.botBid({recommendedFee:7},balance,prices,()=>0.99);

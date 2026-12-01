@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import XLSX from 'xlsx';
-import {handler} from '../core.mjs';
+import {change,handler} from '../core.mjs';
 const book=XLSX.read(readFileSync('fixtures/auction-test.xlsx'));
 const rows=XLSX.utils.sheet_to_json(book.Sheets[book.SheetNames[0]],{header:1,raw:false,defval:null});
 let revision=0,data=null;
@@ -28,12 +28,23 @@ for(let round=1;round<=42;round++) {
  assert.equal(s.reserves.length,4);
  await Promise.all(teams.slice(round<=4?0:1).map(({id})=>call('bid',{round,price:round<=4&&id==='captain0'?7:null},id)));
 }
+const firstMakeup=await call('state',undefined,'captain1');
+assert.deepEqual(firstMakeup.previousRound,previousOrder);
+assert.equal(firstMakeup.round,43);
+assert.equal(firstMakeup.count-firstMakeup.regularCount,38);
+assert.equal(firstMakeup.current.id,firstMakeup.results.find(r=>r.winner===null).player.id);
+for(let round=43;round<=80;round++) {
+ await Promise.all(teams.slice(1).map(({id})=>call('bid',{round,price:round===43&&id==='captain1'?3:null},id)));
+}
 const done=await call('state');
-assert.deepEqual((await call('state',undefined,'captain1')).previousRound,previousOrder);
 assert.deepEqual(done.results.slice(0,4).map(r=>r.balanceAfter),[21,14,7,0]);
 assert.equal(done.phase,'done');
-assert.equal(done.results.filter(r=>r.winner===null).length+done.reserves.length,42);
-console.log('42 auction rounds, 26 upper, 16 lower, 4 imported reserves, 38 unsold; roster and budget enforced');
+assert.equal(done.results.filter(r=>r.method==='makeup' && r.winner!==null).length,1);
+assert.equal(done.results.filter(r=>r.method==='random').length,35);
+assert(done.teams.every(t=>t.roster.length===4));
+assert.equal(done.teams[1].balance,25);
+assert.equal(done.reserves.length,6);
+assert.equal(new Set([...done.teams.flatMap(t=>t.roster),...done.reserves.map(p=>p.id)]).size,46);
 
 // Ten registered captains in a new formal room; no practice handler or bots.
 data=null;
@@ -55,3 +66,21 @@ for (const [index,price] of [5,3,6,1].entries()) {
  assert.equal(after.team.roster.length,round);
 }
 console.log('Formal room: third bid of 7 rejected, 6 accepted, fourth member purchased for 1.');
+
+for (const scenario of ['all-pass','fill-in-makeup','fill-in-regular']) {
+ const state={phase:'setup',index:0,results:[]};
+ change(state,'setup',{teams,rows});
+ change(state,'start',{});
+ while (state.phase==='live') {
+  const round=state.index+1;
+  assert(round<=84);
+  const winner=scenario==='fill-in-regular'||(scenario==='fill-in-makeup'&&round>42) ? state.order[0] : null;
+  for (const id of state.order.slice()) change(state,'bid',{round,price:id===winner?1:null},id);
+ }
+ assert(state.teams.every(t=>t.roster.length===4));
+ assert.equal(state.previousRound.number,{'all-pass':84,'fill-in-makeup':82,'fill-in-regular':40}[scenario]);
+ assert.equal(state.results.filter(r=>r.method==='random').length,scenario==='all-pass'?40:0);
+ assert.equal(state.reserves.length,6);
+ assert.equal(new Set([...state.teams.flatMap(t=>t.roster),...state.reserves.map(p=>p.id)]).size,46);
+ console.log(scenario,state.previousRound.number,'rounds, 40 distinct members, 6 reserves');
+}
