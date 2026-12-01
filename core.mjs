@@ -11,6 +11,53 @@ function shuffle(list) {
   return list;
 }
 
+function compatible(player, roster) {
+  return !player.avoid?.some(id => roster.includes(id));
+}
+
+function randomFill(teams, remaining) {
+  const pool = shuffle(remaining.slice());
+  const slots = teams.reduce((sum,t)=>sum+4-t.roster.length,0);
+  const randomSlots = shuffle(teams.flatMap(t=>Array(4-t.roster.length).fill(t.id)));
+  const sample = pool.slice(0,slots).map((player,i)=>({player,teamId:randomSlots[i]}));
+  const sampleRosters = new Map(teams.map(t=>[t.id,t.roster.slice()]));
+  if (sample.every(({player,teamId})=>{
+    const roster=sampleRosters.get(teamId);
+    if (!compatible(player,roster)) return false;
+    roster.push(player.id);
+    return true;
+  })) return sample;
+  const constrained = pool.filter(p=>p.avoid?.length);
+  const free = pool.filter(p=>!p.avoid?.length);
+  // Place restricted players first; ordinary players can fill any leftover slot.
+  const rosters = shuffle(teams.map(team=>({id:team.id, members:team.roster.slice()})));
+  const plan = [];
+  function place(index, target) {
+    if (plan.length===target || index===constrained.length) return plan.length+free.length>=target;
+    if (plan.length+pool.length-index<target) return false;
+    const player=constrained[index];
+    const equivalent=new Set();
+    for (const team of rosters) {
+      if (team.members.length===4 || !compatible(player,team.members)) continue;
+      // Equivalent rooms have the same capacity and block the same pending players.
+      const key=JSON.stringify([team.members.length,...constrained.slice(index+1).filter(p=>!compatible(p,team.members)).map(p=>p.id)]);
+      if (equivalent.has(key)) continue;
+      equivalent.add(key);
+      team.members.push(player.id);
+      plan.push({player,teamId:team.id});
+      if (place(index+1,target)) return true;
+      plan.pop();
+      team.members.pop();
+    }
+    return place(index+1,target);
+  }
+  let target=Math.min(slots,pool.length);
+  while (!place(0,target)) target--;
+  const vacancies=shuffle(rosters.flatMap(t=>Array(4-t.members.length).fill(t.id)));
+  while (plan.length<target) plan.push({player:free.pop(),teamId:vacancies.pop()});
+  return plan;
+}
+
 function openRound(s) {
   s.bids = [];
   s.order = s.teams.filter(t => t.roster.length < 4).map(t => t.id);
@@ -22,16 +69,14 @@ function openRound(s) {
       s.players = s.players.concat(remaining);
     } else {
       if (s.order.length) {
-        const slots = shuffle(s.teams.flatMap(team=>Array(4-team.roster.length).fill(team)));
-        shuffle(remaining);
-        for (const team of slots) {
-          const player = remaining.pop();
-          if (!player) break;
+        for (const {player,teamId} of randomFill(s.teams,remaining)) {
+          const team = s.teams.find(t=>t.id===teamId);
           team.roster.push(player.id);
+          taken.add(player.id);
           s.results.push({player,winner:team.id,price:0,method:'random'});
         }
       }
-      s.reserves = [...(s.reserves ?? []),...remaining];
+      s.reserves = [...(s.reserves ?? []),...remaining.filter(p=>!taken.has(p.id))];
       s.finalReserves = true;
       s.order = [];
       s.phase = 'done';
@@ -61,6 +106,8 @@ export function change(s, action, body, teamId) {
     const newFormat = matches(revised);
     if (!Array.isArray(rows) || rows.length < 2 || !(newFormat || matches(headers))) fail('Excel 表头与竞拍导入模板不符。');
     const feeColumn = header.indexOf('推荐费用', newFormat ? 7 : 5);
+    const avoidColumn = header.indexOf('不能同队选手');
+    const pairs = [];
     const ids = new Set();
     s.reserves = [];
     s.players = rows.slice(1).flatMap((row,i) => {
@@ -73,9 +120,14 @@ export function change(s, action, body, teamId) {
       const review = String(row[newFormat ? 6 : 4] ?? '');
       if (!id || ids.has(id)) fail('第 ' + (i+2) + ' 行选手 ID 缺失或重复。');
       ids.add(id);
+      if (avoidColumn>=0) {
+        for (const other of field(avoidColumn).split(/[;；]/).map(x=>x.trim()).filter(Boolean)) {
+          pairs.push({id,other,row:i+2});
+        }
+      }
       const extra = row.slice(newFormat ? 7 : 5).map((x,j) => {
         const col = j + (newFormat ? 7 : 5);
-        return {label:String(header[col] || '第 ' + (col+1) + ' 列'),value:col === feeColumn ? '' : String(x ?? '')};
+        return {label:String(header[col] || '第 ' + (col+1) + ' 列'),value:col === feeColumn || col === avoidColumn ? '' : String(x ?? '')};
       });
       if (newFormat) extra.unshift({label:'次选位置2',value:field(3)},{label:'参赛宣言',value:String(row[5] ?? '')});
       const player = {id,main,secondary,rank,review,extra:extra.filter(x => x.value !== '')};
@@ -95,6 +147,14 @@ export function change(s, action, body, teamId) {
       return [{...player,group:upper ? '钻石及以上' : '钻石以下'}];
     }).sort((a,b) => Number(a.group === '钻石以下') - Number(b.group === '钻石以下'));
     if (!s.players.length) fail('Excel 中至少需要一名选手。');
+    const byId = new Map([...s.players,...s.reserves].map(p=>[p.id,p]));
+    for (const {id,other,row} of pairs) {
+      if (!byId.has(other) || other===id) fail(`第 ${row} 行不能同队选手「${other}」${other===id?'不能是选手本人':'未在选手 ID 列找到'}。`);
+      for (const [a,b] of [[id,other],[other,id]]) {
+        const avoid=byId.get(a).avoid ??= [];
+        if (!avoid.includes(b)) avoid.push(b);
+      }
+    }
     return;
   }
   if (action === 'start') {
@@ -114,8 +174,10 @@ export function change(s, action, body, teamId) {
   }
   s.bids.push({id:teamId,price});
   if (s.bids.length !== s.order.length) return;
-  const winner = s.order.map(id => s.bids.find(b => b.id === id)).filter(b => b.price !== null).sort((a,b) => b.price-a.price)[0];
   const player = s.players[s.index];
+  const winner = s.order.map(id => s.bids.find(b => b.id === id))
+    .filter(b => b.price !== null && compatible(player,s.teams.find(t=>t.id===b.id).roster))
+    .sort((a,b) => b.price-a.price)[0];
   if (winner) {
     const team = s.teams.find(t => t.id === winner.id);
     team.balance -= winner.price;

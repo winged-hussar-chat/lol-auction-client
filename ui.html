@@ -296,6 +296,7 @@ function render(s) {
     const position = declaration >= 0 ? declaration+1 : Math.max(2,fields.findIndex(([label])=>label==='次选位置2')+1);
     const review = String(p.review ?? '');
     fields.splice(position,0,['评价',review.trim() ? review : '暂无评价']);
+    if (p.avoid?.length) fields.push(['不能同队选手',p.avoid.join('、')]);
   }
   const makeup = s.round > s.regularCount;
   const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':makeup

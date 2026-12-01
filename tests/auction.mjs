@@ -67,6 +67,46 @@ for (const [index,price] of [5,3,6,1].entries()) {
 }
 console.log('Formal room: third bid of 7 rejected, 6 accepted, fourth member purchased for 1.');
 
+const ruleRows=[['选手ID','主选位置','次选位置','次选位置2','段位','参赛宣言','评价','推荐费用','不能同队选手'],
+ ...Array.from({length:42},(_,i)=>['P'+i,'中','上','','钻石','','',4,i===1?'P0;P2':i===3?'P0':''])];
+const mixed=teams.map((t,i)=>({...t,budget:i===0?17:15}));
+const newRoom=()=>{
+ const room={phase:'setup',index:0,results:[]};
+ change(room,'setup',{teams:mixed,rows:ruleRows});
+ change(room,'start',{});
+ return room;
+};
+const settle=(room,prices)=>{
+ const round=room.index+1;
+ for(const id of room.order.slice()) change(room,'bid',{round,price:prices[id]??null},id);
+};
+for(const [otherPrice,expected] of [[7,'captain1'],[3,'captain1'],[null,null]]) {
+ const room=newRoom();
+ settle(room,{captain0:7});
+ room.order.sort((a,b)=>a.localeCompare(b));
+ settle(room,{captain0:7,captain1:otherPrice});
+ assert.equal(room.results.at(-1).winner,expected);
+ assert.equal(room.results.at(-1).price,otherPrice);
+ assert.equal(room.teams[0].balance,10);
+ if(expected) {
+  settle(room,{captain1:4});
+  assert.equal(room.results.at(-1).winner,null);
+ }
+ while(room.phase==='live') settle(room,{});
+ for(const t of room.teams) {
+  assert.equal(t.roster.length,4);
+  for(const id of t.roster) assert(!room.players.find(p=>p.id===id).avoid?.some(x=>t.roster.includes(x)));
+ }
+}
+const budgetRoom=newRoom();
+for(const prices of [{captain0:5},{captain1:5},{captain0:4},{captain1:4}]) settle(budgetRoom,prices);
+// captain1's second purchase must be on a compatible player (P3 only conflicts with P0).
+assert.deepEqual(budgetRoom.teams.slice(0,2).map(t=>[t.balance,t.roster.length]),[[8,2],[6,2]]);
+assert.throws(()=>change(budgetRoom,'bid',{round:5,price:6},'captain1'),/预留/);
+change(budgetRoom,'bid',{round:5,price:5},'captain1');
+change(budgetRoom,'bid',{round:5,price:7},'captain0');
+console.log('Exclusions: tied/lower eligible bids, no eligible bid, reverse order, random fill; 17/15 budgets verified.');
+
 for (const scenario of ['all-pass','fill-in-makeup','fill-in-regular']) {
  const state={phase:'setup',index:0,results:[]};
  change(state,'setup',{teams,rows});

@@ -11,10 +11,12 @@ const source = XLSX.utils.sheet_to_json(sheet,{header:1,raw:false,defval:null});
 const header = source[0] ?? [];
 const width = headers.every((name,i)=>header[i] === name) ? 5 : 7;
 const feeIndex = header.indexOf('推荐费用',width);
+const avoidIndex = header.indexOf('不能同队选手',width);
 // Publish only the auction fields, even if the workbook contains administrative columns.
 const rows = source.map(row=>{
   const cells = Array.from({length:width},(_,i)=>row[i] ?? null);
   if (feeIndex >= 0) cells.push(row[feeIndex] ?? null);
+  if (avoidIndex >= 0) cells.push(row[avoidIndex] ?? null);
   return cells;
 });
 const teams = Array.from({length:10},(_,i)=>({id:String(i+1),budget:15}));
