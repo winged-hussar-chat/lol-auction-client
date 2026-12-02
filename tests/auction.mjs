@@ -21,7 +21,7 @@ for(let round=1;round<=42;round++) {
  assert.deepEqual(s.previousRound,previousOrder);
  const order=JSON.parse(data).order;
  previousOrder={number:round,order:order.map(id=>'队伍 '+(teams.findIndex(t=>t.id===id)+1))};
- assert.equal(s.current.group,round<=26?'钻石及以上':'钻石以下');
+ assert.equal(s.current.group,round<=26?'钻石大师组':'普通组');
  assert.equal(s.expected,round<=4?10:9);
  assert.equal(s.teams[0].roster.length,Math.min(round-1,4));
  assert.equal(s.teams[0].id,'队伍 1');
@@ -74,6 +74,8 @@ const newRoom=()=>{
  const room={phase:'setup',index:0,results:[]};
  change(room,'setup',{teams:mixed,rows:ruleRows});
  change(room,'start',{});
+ // These price/compatibility cases exercise a prescribed set of players.
+ room.players.sort((a,b)=>Number(a.id.slice(1))-Number(b.id.slice(1)));
  return room;
 };
 const settle=(room,prices)=>{

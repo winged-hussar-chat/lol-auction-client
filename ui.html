@@ -36,6 +36,10 @@ h1, h2, p { margin-top: 0; }
 .role-pill { border-radius: 999px; background: #c99a3d; color: #111925; font-size: 12px; font-weight: 900; padding: 7px 11px; }
 .phase-strip { justify-content: space-between; border-top: 1px solid #283a53; border-bottom: 1px solid #283a53; margin-bottom: 22px; padding: 14px 2px; color: #8495aa; font-size: 12px; text-transform: uppercase; letter-spacing: .12em; }
 .phase-strip strong { color: #edf3fc; font-size: 16px; }
+.group-queue { padding:16px 20px; margin-bottom:20px; }
+.group-queue h2 { margin:0; font-size:16px; }
+.group-queue ol { display:flex; flex-wrap:wrap; gap:6px 1.5em; padding:0; list-style-position:inside; margin:10px 0 0; }
+.group-queue li { overflow-wrap:anywhere; }
 .phase-strip{flex-wrap:wrap}.previous-order{flex-basis:100%;line-height:1.7;letter-spacing:normal}.previous-order b{color:#dbe6f5;font-weight:600;white-space:nowrap}
 .member-sale{display:flex;align-items:baseline;gap:8px;text-align:right;min-width:0}.member-sale small{color:#caa95f;font-size:.875rem;font-variant-numeric:tabular-nums}
 .admin-bar { justify-content: space-between; padding: 20px; margin-bottom: 18px; }
@@ -93,7 +97,7 @@ label{display:block}.practice-entry{grid-column:1/-1}.practice-entry summary{cur
 <header class="topbar"><h1>战队选人拍卖</h1><div class="top-actions"><span id="role" class="role-pill" hidden></span><button id="logout" class="ghost" hidden>退出</button></div></header>
 <section id="login" class="entry-grid" aria-label="登录入口">
   <article class="panel"><h2>主持人</h2><form id="hostLogin" class="login-form"><label>主持人密码<input id="hostPassword" type="password" required autocomplete="current-password"></label><button>进入主持人后台</button></form></article>
-  <article class="panel"><h2>队长</h2><form id="captainLogin" class="login-form"><label>队长 ID<input id="captainId" required autocomplete="username"></label><button>进入竞拍</button></form></article>
+  <article class="panel"><h2>队长</h2><form id="captainLogin" class="login-form"><label>队长 ID<input id="captainId" required autocomplete="off" placeholder="输入你的队长 ID"></label><button>进入竞拍</button></form></article>
   <article class="panel practice-entry"><h2>和 9 名人机练习</h2>
     <form id="practiceSetup" class="login-form">
       <p>使用僵尸杯 S8 练习名单，你和 9 名人机每队各有 15 费。</p>
@@ -101,16 +105,43 @@ label{display:block}.practice-entry{grid-column:1/-1}.practice-entry summary{cur
       <button id="practiceStart" disabled>开始人机练习</button>
     </form></article>
 </section>
+<section id="roomPanel" class="panel setup-panel" hidden><strong id="roomNumber"></strong><p id="presence" role="status"></p><button id="resumeRoom" hidden>继续拍卖</button> <button id="newRoom" hidden>新建房间</button> <button id="listRooms" hidden>查看未结束房间</button><nav id="roomLinks" hidden></nav></section>
 <div id="message" class="error-banner" role="status"></div><div id="view"></div></main>
 <script>
 const $ = id => document.getElementById(id);
 const esc = x => String(x ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let auth, practice, screen = '', busy = false;
+const pageId = globalThis.crypto?.randomUUID?.() ?? String(Math.random());
+let leaving=false;
+function notifyLeave() {
+  if (practice || !auth?.['x-session'] || leaving) return;
+  leaving=true;
+  fetch(new URL('./leave',location.href),{method:'POST',keepalive:true,
+    headers:{...auth,'x-page':pageId,'Content-Type':'application/json'},body:'{}'}).catch(()=>{});
+}
+globalThis.addEventListener?.('pagehide',event=>{if(!event.persisted) notifyLeave();});
+globalThis.addEventListener?.('pageshow',()=>{leaving=false;refreshRoom();});
+globalThis.addEventListener?.('online',()=>refreshRoom());
+document.addEventListener?.('visibilitychange',()=>{
+  if (!auth?.['x-session'] || practice || leaving) return;
+  if(document.hidden) {
+    fetch(new URL('./state',location.href),{cache:'no-store',keepalive:true,
+      headers:{...auth,'x-page':pageId,'x-page-hidden':'1'}}).catch(()=>{});
+  } else refreshRoom();
+});
+function bindRoom(room,token) {
+  leaving=false;
+  auth={'x-room':room,'x-session':token};
+  const url=new URL(location.href);
+  url.searchParams.set('room',room);
+  history.replaceState(null,'',url);
+  sessionStorage.setItem('s8-session-'+room,token);
+}
 const showError = error => { $('message').textContent = error?.message || ''; };
 async function api(path, body) {
-  const url = new URL('./'+path,location.href);
-  const request = {method:body===undefined?'GET':'POST',headers:{...auth,'Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
-  if (practice) return practice.call(path,body,auth);
+  const url = new URL((practice?'./practice/':'./')+path,location.href);
+  const request = {method:body===undefined?'GET':'POST',headers:{...auth,'x-page':pageId,'x-page-hidden':document.hidden?'1':'0','Content-Type':'application/json'},body:body===undefined?undefined:JSON.stringify(body)};
+  if (path==='state' && globalThis.AbortSignal?.timeout) request.signal=AbortSignal.timeout(10000);
   return responseData(await fetch(url,request));
 }
 async function responseData(response) {
@@ -175,50 +206,13 @@ async function startPractice() {
   showError();
   let timeout;
   try {
-    const [{handler,botBid},rows] = await Promise.race([
-      Promise.all([import('./practice.js'),fetch('./practice-roster').then(responseData)]),
+    const result=await Promise.race([
+      fetch('./practice/start',{method:'POST'}).then(responseData),
       new Promise((_,reject)=>{timeout=setTimeout(()=>reject(new Error('练习加载超时，请点击重试。')),50000);})
     ]);
-    let data = null, revision = 0;
-    const db = {
-      load:()=>({data,revision}),
-      save:(expected,next)=>{
-        if (expected !== revision) return false;
-        data = next;
-        revision++;
-        return true;
-      }
-    };
-    const handle = handler('','');
-    const call = async (path,body,credentials) => responseData(await handle(
-      new Request(new URL('/'+path,location.href),{
-        method:body===undefined?'GET':'POST',
-        headers:credentials,
-        body:body===undefined?undefined:JSON.stringify(body)
-      }),{HOST_PASSWORD:'practice-host'},db));
-    const id = '练习队长';
-    const bots = Array.from({length:9},(_,i)=>'人机 '+(i+1));
-    const host = {'x-host-password':'practice-host'};
-    await call('setup',{teams:[id,...bots].map(id=>({id,budget:15})),rows},host);
-    await call('start',{},host);
-    const captain = id => ({'x-captain':encodeURIComponent(id)});
-    const playBots = async round => {
-      for (;;) {
-        const s = JSON.parse(data);
-        if (s.phase !== 'live') return;
-        const human = s.teams[0];
-        if (human.roster.length < 4 && s.index + 1 !== round) return;
-        const player = s.players[s.index];
-        for (const team of s.teams.slice(1)) {
-          if (team.roster.length >= 4) continue;
-          const prices = s.results.filter(r=>r.winner===team.id).map(r=>r.price);
-          await call('bid',{round:s.index+1,price:botBid(player,team.balance,prices)},captain(team.id));
-        }
-      }
-    };
-    practice = {call,playBots};
-    auth = captain(id);
-    enter(await api('state'));
+    practice=true;
+    auth={'x-practice':result.token};
+    enter(result.state);
     status.textContent = '';
   } catch(error) {
     practice = undefined;
@@ -246,6 +240,10 @@ async function login(event, hosting) {
   const value = input.value.trim();
   auth = hosting ? {'x-host-password':value} : {'x-captain':encodeURIComponent(value)};
   try {
+    const room=new URL(location.href).searchParams.get('room');
+    if(room) auth['x-room']=room;
+    const joined=await api('join',{});
+    bindRoom(joined.room,joined.token);
     const s = await api('state');
     input.value = '';
     enter(s);
@@ -255,6 +253,9 @@ async function login(event, hosting) {
 $('hostLogin').onsubmit = event => login(event,true);
 $('captainLogin').onsubmit = event => login(event,false);
 $('logout').onclick = () => {
+  notifyLeave();
+  if(auth?.['x-room']) sessionStorage.removeItem('s8-session-'+auth['x-room']);
+  $('roomPanel').hidden=true;
   auth=undefined;
   practice=undefined;
   screen='';
@@ -265,8 +266,28 @@ $('logout').onclick = () => {
   $('role').hidden=true;
   showError();
 };
+let countdownEnd=0;
+function updateCountdown() {
+  const clock=$('bidCountdown');
+  if (clock) {
+    const left=Math.max(0,Math.ceil((countdownEnd-performance.now())/1000));
+    clock.textContent=left ? `剩余 ${left} 秒后进入主持人代录` : '等待进入主持人代录…';
+  }
+}
+setInterval(updateCountdown,250);
 function render(s) {
-  const key = JSON.stringify(s);
+  countdownEnd=s.deadline ? performance.now()+Math.max(0,s.deadline-s.serverTime) : 0;
+  if(s.room) {
+    $('roomPanel').hidden=false;
+    $('roomNumber').textContent='房间号 '+s.room+' · 复制当前网址可邀请队长或重连';
+    $('presence').textContent=(s.waitingForCaptains?'等十位队长到齐后自动开拍。':s.paused?'拍卖已暂停。':'')+(s.phase==='done'?'比赛已结束。':s.offline.length?'等待上线：'+s.offline.join('、'):s.teams.length?'队长已到齐。':'等待主持人设置名单。');
+    $('resumeRoom').hidden=!s.admin || !s.paused || s.waitingForCaptains;
+    $('resumeRoom').disabled=s.offline.length>0;
+    $('newRoom').hidden=!s.admin;
+    $('listRooms').hidden=!s.admin;
+  }
+  // Presence changes must not discard an imported file or unsaved budget edits.
+  const key = JSON.stringify({...s,serverTime:undefined,offline:s.admin && s.phase==='setup'?[]:s.offline});
   if (screen === key) return;
   const draft = screen && JSON.parse(screen).round === s.round ? $('price')?.value : '';
   const restoreFocus = document.activeElement === $('price');
@@ -274,15 +295,13 @@ function render(s) {
   if (s.admin && s.phase==='setup') {
     $('view').innerHTML = `<section class="panel setup-panel"><h2>比赛设置</h2><form id="setup"><label for="excel" class="file-button">导入选手名单</label><input id="excel" type="file" accept=".xlsx,.xls" required><p class="selected-file" id="fileName">尚未选择 Excel 文件</p>
     <p>读取 Excel 第一张工作表。评价和推荐费用可留空，推荐费用填写 1–7 的整数。</p>
-    <div class="teams">${Array.from({length:10},(_,i)=>`<div><span>${i+1}</span><input name="id" aria-label="队长 ${i+1} ID" placeholder="队长 ID" value="${esc(s.teams[i]?.id)}" required><input name="budget" aria-label="队长 ${i+1} 预算" type="number" min="0" step="1" placeholder="预算" value="${s.teams[i]?.balance ?? 15}" required></div>`).join('')}</div><button>保存名单和预算</button></form>
+    <div class="teams">${s.teams.map((t,i)=>`<div><span>${i+1}</span><strong>${esc(t.id)}</strong><span>${t.balance} 费</span></div>`).join('')}</div><button>保存选手名单</button></form>
     ${s.count?`<p>已保存 ${s.count} 名选手和 10 位队长</p><button id="start">开始拍卖</button>`:''}</section>`;
     $('excel').onchange = () => { $('fileName').textContent = $('excel').files[0]?.name || '尚未选择 Excel 文件'; };
     $('setup').onsubmit = e => {
       e.preventDefault();
       submit(async () => {
-        const form = new FormData(e.target);
-        const teams = form.getAll('id').map((id,i)=>({id,budget:Number(form.getAll('budget')[i])}));
-        await api('setup',{teams,rows:await readRows($('excel').files[0])});
+        await api('setup',{rows:await readRows($('excel').files[0])});
       });
     };
     if ($('start')) $('start').onclick = () => submit(()=>api('start',{}));
@@ -296,7 +315,6 @@ function render(s) {
     const position = declaration >= 0 ? declaration+1 : Math.max(2,fields.findIndex(([label])=>label==='次选位置2')+1);
     const review = String(p.review ?? '');
     fields.splice(position,0,['评价',review.trim() ? review : '暂无评价']);
-    if (p.avoid?.length) fields.push(['不能同队选手',p.avoid.join('、')]);
   }
   const makeup = s.round > s.regularCount;
   const status = s.phase==='done'?'拍卖结束':s.phase==='setup'?'等待主持人开始':makeup
@@ -308,10 +326,20 @@ function render(s) {
   const entries = (items, sold) => items.map(x =>
     `<div class="entry"><strong>${esc(x.player.id)}</strong>${sold?`<span>${esc(teamName(x.winner))} · ${x.method==='random'?'随机补员（免费）':(x.method==='makeup'?'补拍成交 ':'成交金额 ')+x.price}</span>`:''}</div>`
   ).join('') || '<p>暂无</p>';
-  const bid = team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
+  const bid = s.paused ? '<p>拍卖已暂停，本轮已提交的出价会保留。</p>' : team?.roster.length === 4 ? '<p>队伍已满员，已退出后续竞拍。</p>' : p && team
     ? s.submitted ? '<p>本轮已提交，等待其他队长。</p>'
       : `<p>本轮最高可出 ${s.maxBid} 元 · 每个后续空位预留 1 元</p><form id="bid" class="bid-controls">${s.maxBid>0?`<input id="price" type="number" min="1" max="${s.maxBid}" step="1" required aria-label="出价" placeholder="出价 1–${s.maxBid}"><button>提交出价</button>`:''}<button type="button" class="ghost" id="pass">本轮弃权</button></form>`
     : '';
+  let hostControls='';
+  if (s.admin && s.hostEntry) {
+    hostControls=(s.pendingCaptains ?? []).map(id=>{
+      const t=s.teams.find(t=>t.id===id);
+      const cap=Math.min(7,t.balance-(3-t.roster.length));
+      return `<form class="proxy-form" data-captain="${esc(id)}"><label>${esc(id)}${cap>0?` · 本轮最多 ${cap} 元<input name="amount" type="number" min="1" max="${cap}" step="1" required>`:' · 只能弃权'}</label>${cap>0?'<button>代报金额</button>':''} <button type="button" class="ghost">代为弃权</button></form>`;
+    }).join('');
+  } else if (s.admin && s.paused && s.offline.length) {
+    hostControls='<button id="beginHostEntry">开始主持人代录</button>';
+  }
   const sales = new Map(s.results.filter(r=>r.winner!==null).map(r=>[r.player.id,r]));
   const roster = t => Array.from({length:4},(_,i)=>{
     const member = t.roster[i];
@@ -320,7 +348,7 @@ function render(s) {
     return `<div><span>队员 ${i+1}</span><div class="member-sale"><strong>${esc(member ?? '—')}</strong>${price}</div></div>`;
   }).join('');
   const previous = s.previousRound;
-  const order = previous ? `<div class="previous-order">第 ${previous.number} 轮同价优先顺序　${previous.order.map(id=>`<b>${esc(teamName(id))}</b>`).join(' → ')}</div>` : '';
+  const order = previous ? `<div class="previous-order">第 ${previous.number} 轮同价优先顺序　${previous.order.map(id=>`<b>${esc(teamName(id))}</b>`).join(' → ')}${previous.byHost?.length ? '<br>本轮主持人代录：'+previous.byHost.map(esc).join('、') : ''}</div>` : '';
   $('view').innerHTML = `
     ${s.admin?`<section class="panel setup-panel"><button disabled>导入选手名单</button><p>名单在开拍前导入。本场已${s.phase==='done'?'结束':'开始'}，名单已锁定。</p></section>`:''}
     <section class="phase-strip"><span>当前阶段</span><strong>${status}${p?.group?' · '+esc(p.group):''}</strong>${order}</section>
@@ -328,20 +356,31 @@ function render(s) {
       <article class="panel player-focus"><p class="eyebrow">当前选手</p><span class="position-tag">${esc(p.rank)}</span><h2>${esc(p.id)}</h2>
       <div class="player-details">${fields.filter(([k,v])=>k!=='段位'&&v!=='').map(([k,v])=>`<div><span>${esc(k)}</span><p>${esc(v)}</p></div>`).join('')}</div></article>
       <article class="panel turn-panel"><p class="eyebrow">本轮竞拍</p><h2>${s.received} / ${s.expected} 已提交</h2>
+      ${s.pendingCaptains ? `<p>未提交队长：${s.pendingCaptains.map(esc).join('、') || '已全部提交'}</p>` : ''}
+      ${s.hostEntry ? '<p><strong>主持人代录中</strong> · 无时限，队长仍可自行提交。收齐后结算。</p>' : ''}
+      ${hostControls}
+      ${s.deadline ? '<p id="bidCountdown"></p>' : ''}
       <progress class="round-meter" value="${s.received}" max="${s.expected}" aria-label="提交进度"></progress>
       ${team?`<p>剩余金额 ${team.balance} · 已选 ${team.roster.length}/4</p>`:''}${bid}</article>
     </section>` : ''}
+    ${p?`<section class="panel group-queue"><h2>${esc(p.group)} · ${makeup?'补拍':'待拍'}顺序（本轮后剩余 ${s.upcoming.length} 人）</h2>${s.upcoming.length?`<ol>${s.upcoming.map(id=>`<li>${esc(id)}</li>`).join('')}</ol>`:'<p>当前选手是本组最后一位。</p>'}</section>`:''}
     ${s.teams.length?`<section class="teams-section"><div class="section-title"><h2>实时队伍阵容</h2></div><div class="teams-grid">
     ${s.teams.map(t=>`<article class="team-card ${t.id===s.teamLabel?'mine':''}"><div class="team-heading"><strong>${esc(teamName(t.id))}</strong></div>
-    <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.admin||t.id===s.teamLabel?`<span>剩余金额 ${s.admin?t.balance:team.balance}</span>`:''}</div>
+    <div class="budgets"><span>已选 ${t.roster.length}/4</span>${s.room||s.admin||t.id===s.teamLabel?`<span>剩余金额 ${t.balance ?? team?.balance}</span>`:''}</div>
     <div class="roster">${roster(t)}</div></article>`).join('')}</div></section>`:''}
     <div class="records-grid"><section class="panel record-panel"><h2>成交记录</h2><div class="record-list">${entries(s.results.filter(x=>x.winner!==null),true)}</div></section>
     <section class="panel record-panel"><h2>替补名单</h2><div class="record-list">${entries([...s.reserves.map(player=>({player})),...(s.phase==='done'&&!s.finalReserves?s.results.filter(x=>x.winner===null):[])],false)}</div></section></div>`;
+  if ($('beginHostEntry')) $('beginHostEntry').onclick=()=>submit(()=>api('host-entry',{round:s.round}));
+  for (const form of document.querySelectorAll('.proxy-form')) {
+    const record=price=>submit(()=>api('proxy-bid',{round:s.round,captain:form.dataset.captain,price}));
+    form.onsubmit=e=>{ e.preventDefault(); record(Number(form.elements.amount.value)); };
+    form.querySelector('button[type=button]').onclick=()=>record(null);
+  }
+  updateCountdown();
   if ($('price') && draft) $('price').value = draft;
   if ($('price') && restoreFocus) $('price').focus();
   const submitBid = price => submit(async () => {
     await api('bid',{round:s.round,price});
-    if (practice) await practice.playBots(s.round);
   });
   if ($('bid')) {
     $('bid').onsubmit = e => { e.preventDefault(); submitBid(Number($('price').value)); };
@@ -356,13 +395,57 @@ async function submit(action) {
   try { await action(); render(await api('state')); } catch(error) { showError(error); }
   finally { busy=false; document.querySelectorAll('#view button').forEach(b=>b.disabled=false); }
 }
-setInterval(async ()=>{
-  if (!auth || !$('login').hidden || busy) return;
+let polling=false, connectionError='';
+async function refreshRoom() {
+  if (!auth || leaving || !$('login').hidden || busy || polling) return;
+  polling=true;
   const current = auth;
   try {
     const state = await api('state');
     if (current!==auth || busy) return;
     render(state);
-  } catch(error) { if (current===auth) showError(error); }
-},2000);
+    if(connectionError && $('message').textContent===connectionError) showError();
+    connectionError='';
+  } catch(error) {
+    if (current===auth) {
+      connectionError='连接中断，正在重连。'+error.message;
+      showError(new Error(connectionError));
+    }
+  } finally {polling=false;}
+}
+setInterval(refreshRoom,2000);
+if ($('roomPanel')) {
+  $('resumeRoom').onclick=()=>submit(()=>api('resume',{}));
+  $('newRoom').onclick=()=>{
+    if(!confirm('创建独立的新房间？旧房间可以通过原链接继续进入。')) return;
+    submit(async ()=>{
+      const next=await api('new-room',{});
+      bindRoom(next.room,next.token);
+      $('roomLinks').hidden=true;
+    });
+  };
+  $('listRooms').onclick=async ()=>{
+    try {
+      const {rooms}=await api('rooms',{});
+      const nav=$('roomLinks');
+      nav.replaceChildren();
+      for (const code of rooms) {
+        const a=document.createElement('a'),url=new URL(location.href);
+        url.searchParams.set('room',code);
+        a.href=url;
+        a.textContent='进入房间 '+code;
+        nav.append(a,document.createElement('br'));
+      }
+      if(!rooms.length) nav.textContent='暂无未结束房间';
+      nav.hidden=false;
+    } catch(error) {showError(error);}
+  };
+  const room=new URL(location.href).searchParams.get('room');
+  const token=room && sessionStorage.getItem('s8-session-'+room);
+  if(token) {
+    auth={'x-room':room,'x-session':token};
+    const restoring=auth;
+    api('state').then(s=>{if(auth===restoring) enter(s);}).catch(error=>{if(auth===restoring){auth=undefined;showError(error);}});
+  }
+}
 </script></html>

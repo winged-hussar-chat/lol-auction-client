@@ -4,7 +4,7 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "test": "node tests/auction.mjs && node tests/practice.mjs",
+    "test": "node tests/auction.mjs && node tests/practice.mjs && node tests/rooms.mjs",
     "build": "node build.mjs",
     "import:practice": "node import-practice.mjs",
     "start": "node --env-file-if-exists=.env server.mjs"
